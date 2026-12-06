@@ -401,7 +401,9 @@ export function useR2Thumbnail(storageId: string, object: R2ListedObject, enable
   const currentRetry = useSyncExternalStore(subscribeRetry, getRetryVersion);
   const [result, setResult] = useState<{ id: string; retryVersion: number; picture: string | null }>();
   const objectRef = useRef(object);
-  objectRef.current = object;
+  useEffect(() => {
+    objectRef.current = object;
+  }, [object]);
 
   useEffect(() => {
     if (!enabled || !load || saved(id) !== undefined) return;

@@ -1,10 +1,10 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 
 import { LayoutButton } from '../../components/layout';
+import { LogoShader } from '../../components/logo-shader';
 import { MediaList } from '../../components/media';
 import { QuickSettings } from '../../components/quick-settings';
 import { TAB_BAR_HEIGHT } from '../../components/tab-bar';
@@ -91,7 +91,7 @@ export default function VideosScreen() {
       <Tabs.Screen
         options={{
           title: 'Yomi',
-          headerLeft: () => <Image source={require('../../../assets/images/logo.png')} style={{ width: 30, height: 30, marginLeft: 16, borderRadius: 7 }} />,
+          headerLeft: () => <View style={{ marginLeft: 16 }}><LogoShader size={36} /></View>,
           headerRight: () => (
             <View style={{ flexDirection: 'row', paddingRight: 4 }}>
               <IconButton size={iconSize} icon={downloading ? 'arrow-down-circle' : 'download-outline'}
