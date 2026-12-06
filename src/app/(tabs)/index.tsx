@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 
 import { LayoutButton } from '../../components/layout';
-import { LogoShader } from '../../components/logo-shader';
+import { AnimatedLogo } from '../../components/animated-logo';
 import { MediaList } from '../../components/media';
 import { QuickSettings } from '../../components/quick-settings';
 import { TAB_BAR_HEIGHT } from '../../components/tab-bar';
@@ -91,7 +91,7 @@ export default function VideosScreen() {
       <Tabs.Screen
         options={{
           title: 'Yomi',
-          headerLeft: () => <View style={{ marginLeft: 16 }}><LogoShader size={36} /></View>,
+          headerLeft: () => <View style={{ marginLeft: 16 }}><AnimatedLogo size={36} /></View>,
           headerRight: () => (
             <View style={{ flexDirection: 'row', paddingRight: 4 }}>
               <IconButton size={iconSize} icon={downloading ? 'arrow-down-circle' : 'download-outline'}
