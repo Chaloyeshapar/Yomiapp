@@ -10,6 +10,8 @@ export const defaultPrefs = {
   // Appearance
   theme: 'system' as 'system' | 'light' | 'dark',
   liquidGlass: false,
+  /** Set once the blur has been switched off on phones that saved it as on. */
+  glassReset: false,
   showPlaylists: false,
   folderColors: {} as Record<string, string>,
   // Player buttons
@@ -141,6 +143,12 @@ function createStore<T>(key: string, initial: T) {
         value = Array.isArray(initial) ? parsed : ({ ...initial, ...parsed } as T);
         // Thumbnails use data, so they stay off unless the user chose them.
         if (key === 'yomi.prefs' && !parsed.r2ThumbnailsConfigured) value = { ...value, r2Thumbnails: false };
+        // Live blur redraws the whole screen every frame, which is what made the app crawl.
+        // It goes off once; anyone who wants it can turn it back on in Settings.
+        if (key === 'yomi.prefs' && !parsed.glassReset) {
+          value = { ...value, liquidGlass: false, glassReset: true } as T;
+          persistSoon();
+        }
         emit();
       } catch {
         // A corrupt entry falls back to the default.

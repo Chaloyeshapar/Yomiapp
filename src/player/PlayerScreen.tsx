@@ -388,7 +388,7 @@ export function PlayerScreen() {
 
   const visible = controls && !inPip;
   const hideState = useRef({ controls, playing, panel, timeout: prefs.controlsTimeout });
-  hideState.current = { controls, playing, panel, timeout: prefs.controlsTimeout };
+  useEffect(() => { hideState.current = { controls, playing, panel, timeout: prefs.controlsTimeout }; });
 
   const clearHideTimer = useCallback(() => {
     if (hideTimer.current) {

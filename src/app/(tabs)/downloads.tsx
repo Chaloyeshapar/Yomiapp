@@ -115,7 +115,6 @@ export default function DownloadsScreen() {
 
   const location = chosenLocation();
   const missing = location === 'sd' && !sdCard();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const free = useMemo(() => (missing ? 0 : freeSpace(location)), [location, missing, downloads.length, storageLocation]);
 
   const forget = (download: R2Download) =>

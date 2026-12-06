@@ -69,6 +69,7 @@ const Timeline = memo(function Timeline({
         style={{ flex: 1, height: 36 }}
         minimumValue={0}
         maximumValue={Math.max(duration, 1)}
+        // eslint-disable-next-line react-hooks/refs
         value={scrubTime !== null ? anchor.current : liveTime}
         minimumTrackTintColor="#fff"
         maximumTrackTintColor="#fff5"

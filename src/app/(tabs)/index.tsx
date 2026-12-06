@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 
 import { LayoutButton } from '../../components/layout';
-import { AnimatedLogo } from '../../components/animated-logo';
+import { Image } from 'expo-image';
 import { MediaList } from '../../components/media';
 import { QuickSettings } from '../../components/quick-settings';
 import { TAB_BAR_HEIGHT } from '../../components/tab-bar';
@@ -19,7 +19,7 @@ const openFolder = (f: { path: string }) => router.push({ pathname: '/folder', p
 const ICON_SIZE = 20;
 const renderHeaderLogo = () => (
   <View style={{ marginLeft: 16 }}>
-    <AnimatedLogo size={36} />
+    <Image source={require('../../../assets/images/logo.png')} style={{ width: 34, height: 34, borderRadius: 8 }} />
   </View>
 );
 
