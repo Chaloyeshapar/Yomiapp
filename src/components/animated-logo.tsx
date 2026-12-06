@@ -6,6 +6,8 @@ import Animated, {
   cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
 
+import { downloadJobsStore } from '../lib/store';
+
 /*
  * The logo, alive but cheap: three soft colour fields from the logo drift slowly inside the tile
  * and a light sheen passes over it now and then. No shader and no extra library, only a few
@@ -39,7 +41,9 @@ function Field({ size, color, x, y, drift, phase, on }: {
 export function AnimatedLogo({ size = 36 }: { size?: number }) {
   const focused = useIsFocused();
   const reduced = useReducedMotion();
-  const on = focused && !reduced;
+  // Everything else gets the phone's attention while a download runs.
+  const downloading = downloadJobsStore.useSelector((jobs) => jobs.some((job) => job.status === 'active'));
+  const on = focused && !reduced && !downloading;
   const sheen = useSharedValue(0);
   useEffect(() => {
     if (!on) { cancelAnimation(sheen); return; }
@@ -58,7 +62,6 @@ export function AnimatedLogo({ size = 36 }: { size?: number }) {
       <Field size={size} color="#FE9B57" x={0.2} y={0.3} drift={9000} phase={0} on={on} />
       <Field size={size} color="#8B9DC0" x={0.4} y={1.0} drift={11000} phase={0.3} on={on} />
       <Field size={size} color="#E4A0A8" x={0.95} y={0.1} drift={13000} phase={0.6} on={on} />
-      <Field size={size} color="#BC8C9C" x={0.05} y={0.6} drift={10000} phase={0.8} on={on} />
       <Image source={require('../../assets/images/play-mark.png')} style={StyleSheet.absoluteFill} contentFit="contain" />
       <Animated.View
         pointerEvents="none"

@@ -53,6 +53,23 @@ function clearDownloadProgress(uri: string) {
 export const subscribeDownloadProgress = subscribe;
 export const downloadProgressSnapshot = () => progress;
 export const useReceivedBytes = () => useSyncExternalStore(subscribe, () => received);
+let lastPercents: Record<string, number> = {};
+function percentsSnapshot() {
+  const next: Record<string, number> = {};
+  for (const job of downloadJobsStore.get()) next[job.uri] = percentOf(job, received[job.uri]);
+  const keys = Object.keys(next);
+  // The same object while no whole percent changed, so screens redraw only when something visible does.
+  if (keys.length === Object.keys(lastPercents).length && keys.every((k) => lastPercents[k] === next[k])) return lastPercents;
+  lastPercents = next;
+  return next;
+}
+const subscribePercents = (listener: () => void) => {
+  const off = subscribe(listener);
+  const offJobs = downloadJobsStore.subscribe(listener);
+  return () => { off(); offJobs(); };
+};
+/** Whole-percent progress of every job; changes only when a percentage does. */
+export const useDownloadPercents = () => useSyncExternalStore(subscribePercents, percentsSnapshot);
 export const useDownloadProgress = () => useSyncExternalStore(subscribe, () => progress);
 
 export const percentOf = (job: DownloadJob, bytes = 0) => (job.size > 0 ? Math.min(100, Math.floor((bytes / job.size) * 100)) : 0);
@@ -161,9 +178,10 @@ async function run(job: DownloadJob) {
       createEmpty(part.parentDirectory, nameOf(job.fileUri));
       let reported = have;
       const options = {
+        // Called for every chunk, many times a second: it only notes the number. Reading the file
+        // and redrawing happen once a second below, so a download never slows the app down.
         onProgress: ({ bytesWritten }: { bytesWritten: number }) => {
           reported = bytesWritten;
-          if (!stopped) setDownloadProgress(uri, onDisk(part, bytesWritten), job.size);
         },
       };
       // The resume point is simply how much of the file is already on disk.

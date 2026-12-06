@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, RefreshControl, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../../components/layout';
@@ -10,7 +10,7 @@ import { formatSize } from '../../lib/format';
 import { play } from '../../lib/play';
 import { listR2Bucket } from '../../lib/r2';
 import {
-  cancelDownload, downloadVideo, pauseDownload, percentOf, useReceivedBytes,
+  cancelDownload, downloadVideo, pauseDownload, useDownloadPercents,
 } from '../../lib/downloads';
 import { deleteVideo, findDownload, r2Credentials, renameVideo } from '../../lib/r2-library';
 import { retryR2Thumbnails } from '../../lib/r2-thumbnails';
@@ -27,7 +27,8 @@ export default function R2StorageScreen() {
   const storage = id === BUILTIN_R2_ID ? sharedDriveStorage() : added;
   const downloads = r2DownloadsStore.use();
   const jobs = downloadJobsStore.use();
-  const received = useReceivedBytes();
+  const percents = useDownloadPercents();
+  const jobByUri = useMemo(() => new Map(jobs.map((d) => [d.uri, d])), [jobs]);
   const columns = useColumns('r2');
   const r2Thumbnails = prefsStore.useSelector((p) => p.r2Thumbnails);
   const [objects, setObjects] = useState<R2ListedObject[]>([]);
@@ -144,11 +145,11 @@ export default function R2StorageScreen() {
           ListEmptyComponent={<Empty icon="film-outline" title="No video files" detail="This bucket does not contain supported video files." />}
           renderItem={({ item, index }) => {
             const uri = r2Uri(storage.id, item.key);
-            const job = jobs.find((d) => d.uri === uri);
+            const job = jobByUri.get(uri);
             const saved = downloads.some((d) => d.storageId === storage.id && d.key === item.key) && !!findDownload(storage.id, item.key, item.size);
             const status =
               busy?.key === item.key ? busy.label
-              : job ? `${{ queued: 'Waiting', active: 'Downloading', paused: 'Paused', failed: 'Failed' }[job.status]} ${percentOf(job, received[uri])}%`
+              : job ? `${{ queued: 'Waiting', active: 'Downloading', paused: 'Paused', failed: 'Failed' }[job.status]} ${percents[uri] ?? 0}%`
               : `${formatSize(item.size)}${saved ? ' · Downloaded' : ''}`;
             const locked = !!busy || !!job;
             const grid = columns > 1;
