@@ -10,9 +10,13 @@ import androidx.core.app.NotificationCompat
 
 /** The download notice in the phone's notification area. */
 object DownloadNotifier {
-  private const val CHANNEL = "yomi_downloads"
+  // A new channel id: Android never lets an app raise the importance of a channel that already exists.
+  private const val CHANNEL = "yomi_downloads_v2"
+  private const val OLD_CHANNEL = "yomi_downloads"
   const val ONGOING_ID = 4101
   private var nextResultId = 4200
+  // Fixed for the whole download, so each progress update keeps the notice in the same place in the list.
+  private var startedAt = 0L
 
   private fun manager(context: Context) = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -20,8 +24,13 @@ object DownloadNotifier {
     if (Build.VERSION.SDK_INT < 26) return
     val manager = manager(context)
     if (manager.getNotificationChannel(CHANNEL) != null) return
-    // Low importance: no sound or pop-up for every progress update.
-    val channel = NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
+    manager.deleteNotificationChannel(OLD_CHANNEL)
+    // Ranked above low-priority notices so other apps do not bury it, but silent: no sound,
+    // vibration or pop-up for progress updates.
+    val channel = NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.setSound(null, null)
+    channel.enableVibration(false)
+    channel.enableLights(false)
     channel.setShowBadge(false)
     manager.createNotificationChannel(channel)
   }
@@ -40,6 +49,8 @@ object DownloadNotifier {
       .setCategory(if (ongoing) NotificationCompat.CATEGORY_PROGRESS else NotificationCompat.CATEGORY_STATUS)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
     if (ongoing) {
+      if (startedAt == 0L) startedAt = System.currentTimeMillis()
+      builder.setWhen(startedAt).setShowWhen(false).setPriority(NotificationCompat.PRIORITY_DEFAULT)
       builder.setProgress(100, percent.coerceIn(0, 100), percent < 0)
       builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
     }
@@ -62,6 +73,7 @@ object DownloadNotifier {
   }
 
   fun clearProgress(context: Context) {
+    startedAt = 0L
     manager(context).cancel(ONGOING_ID)
   }
 }
