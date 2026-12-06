@@ -1,22 +1,38 @@
 import { Stack } from 'expo-router';
-import { Alert, FlatList, View } from 'react-native';
+import { memo, useCallback } from 'react';
+import { Alert, FlatList, Platform, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../components/layout';
 import { Empty, IconButton, Row } from '../components/ui';
 import { formatTime } from '../lib/format';
 import { play } from '../lib/play';
 import { historyStore, playbackStore, prefsStore, setPrefs } from '../lib/store';
+import type { HistoryEntry } from '../lib/types';
+
+const HistoryItem = memo(function HistoryItem({ item, columns }: { item: HistoryEntry; columns: number }) {
+  const state = playbackStore.useSelector((all) => all[item.uri]);
+  const subtitle = `${new Date(item.playedAt).toLocaleString()}${state?.duration ? ` · ${formatTime(state.position)} / ${formatTime(state.duration)}` : ''}`;
+  const remove = <IconButton icon="close" label="Remove from history" onPress={() => historyStore.set((l) => l.filter((e) => e.uri !== item.uri))} />;
+  return columns > 1 ? (
+    <Card columns={columns} uri={item.uri} title={item.title} subtitle={subtitle} actions={remove} onPress={() => play([item])} />
+  ) : (
+    <Row icon="film-outline" title={item.title} subtitle={subtitle} onPress={() => play([item])} right={remove} />
+  );
+});
+
+const keyExtractor = (e: HistoryEntry) => e.uri;
 
 export default function HistoryScreen() {
   const history = historyStore.use();
-  const playback = playbackStore.use();
-  const { historyPaused } = prefsStore.use();
+  const historyPaused = prefsStore.useSelector((p) => p.historyPaused);
   const columns = useColumns('history');
   const clear = () =>
     Alert.alert('Clear watch history?', undefined, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: () => historyStore.set([]) },
     ]);
+  const renderItem = useCallback(({ item }: { item: HistoryEntry }) => <HistoryItem item={item} columns={columns} />, [columns]);
+
   return (
     <>
       <Stack.Screen
@@ -35,19 +51,14 @@ export default function HistoryScreen() {
         key={columns}
         numColumns={columns}
         data={history}
-        keyExtractor={(e) => e.uri}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
+        keyExtractor={keyExtractor}
         contentContainerStyle={history.length ? { paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
         ListEmptyComponent={<Empty icon="time-outline" title={historyPaused ? 'History is paused' : 'Nothing watched yet'} />}
-        renderItem={({ item }) => {
-          const state = playback[item.uri];
-          const subtitle = `${new Date(item.playedAt).toLocaleString()}${state?.duration ? ` · ${formatTime(state.position)} / ${formatTime(state.duration)}` : ''}`;
-          const remove = <IconButton icon="close" label="Remove from history" onPress={() => historyStore.set((l) => l.filter((e) => e.uri !== item.uri))} />;
-          return columns > 1 ? (
-            <Card columns={columns} uri={item.uri} title={item.title} subtitle={subtitle} actions={remove} onPress={() => play([item])} />
-          ) : (
-            <Row icon="film-outline" title={item.title} subtitle={subtitle} onPress={() => play([item])} right={remove} />
-          );
-        }}
+        renderItem={renderItem}
       />
     </>
   );

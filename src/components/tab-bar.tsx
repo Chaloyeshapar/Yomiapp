@@ -34,8 +34,10 @@ export function TabScene({ name, children }: { name: string; children: ReactNode
       onLayout={() => {
         if (ready.has(name)) return;
         ready.add(name);
-        version++;
-        listeners.forEach((l) => l());
+        if (prefsStore.get().liquidGlass) {
+          version++;
+          listeners.forEach((l) => l());
+        }
       }}>
       {children}
     </BlurTargetView>
@@ -60,7 +62,7 @@ export function GlassTabBar({ tabs, current, onSelect }: {
 
   return (
     <View pointerEvents="box-none" style={[styles.root, { bottom: insets.bottom + 8 }]}>
-      <Glass key={target ? current : 'plain'} blurTarget={target} style={styles.bar}>
+      <Glass blurTarget={target} blurKey={target ? current : 'plain'} style={styles.bar}>
         {tabs.map((tab) => {
           const active = tab.name === current;
           const color = active ? colors.primary : colors.muted;

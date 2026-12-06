@@ -1,4 +1,5 @@
 import Slider from '@react-native-community/slider';
+import { memo, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,11 +11,12 @@ import type { ContentScale, LoopMode } from '../lib/types';
 import { radius } from '../theme';
 
 export type Panel = 'audio' | 'subtitles' | 'speed' | 'scale' | 'playlist';
+export type TimeChannel = { get: () => number; subscribe: (listener: () => void) => () => void };
 
 type Props = {
   title: string;
   playing: boolean;
-  time: number;
+  timeChannel: TimeChannel;
   duration: number;
   loop: LoopMode;
   shuffle: boolean;
@@ -49,7 +51,54 @@ type Props = {
 const TOP: PlayerButtonId[] = ['playlist', 'speed', 'audio', 'subtitles'];
 const BOTTOM: PlayerButtonId[] = ['lock', 'scale', 'pip', 'background', 'repeat', 'shuffle', 'rotate'];
 
-export function Controls(p: Props) {
+const Timeline = memo(function Timeline({
+  timeChannel, duration, showRemaining, onScrubStart, onScrub, onScrubEnd, onToggleRemaining,
+}: Pick<Props, 'timeChannel' | 'duration' | 'showRemaining' | 'onScrubStart' | 'onScrub' | 'onScrubEnd' | 'onToggleRemaining'>) {
+  const liveTime = useSyncExternalStore(timeChannel.subscribe, timeChannel.get);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const anchor = useRef(0);
+  const active = useRef(false);
+
+  const shownTime = scrubTime ?? liveTime;
+
+  return (
+    <View style={styles.timeline}>
+      <Text style={styles.time}>{formatTime(shownTime)}</Text>
+      <Slider
+        accessibilityLabel="Seek bar"
+        style={{ flex: 1, height: 36 }}
+        minimumValue={0}
+        maximumValue={Math.max(duration, 1)}
+        value={scrubTime !== null ? anchor.current : liveTime}
+        minimumTrackTintColor="#fff"
+        maximumTrackTintColor="#fff5"
+        thumbTintColor="#fff"
+        onSlidingStart={() => {
+          const start = timeChannel.get();
+          anchor.current = start;
+          active.current = true;
+          setScrubTime(start);
+          onScrubStart();
+        }}
+        onValueChange={(t) => {
+          if (!active.current) return;
+          setScrubTime(t);
+          onScrub(t);
+        }}
+        onSlidingComplete={(t) => {
+          active.current = false;
+          setScrubTime(null);
+          onScrubEnd(t);
+        }}
+      />
+      <Pressable accessibilityLabel="Toggle remaining time" onPress={onToggleRemaining} hitSlop={12}>
+        <Text style={styles.time}>{showRemaining ? `-${formatTime(duration - shownTime)}` : formatTime(duration)}</Text>
+      </Pressable>
+    </View>
+  );
+});
+
+export const Controls = memo(function Controls(p: Props) {
   const insets = useSafeAreaInsets();
   const icon = 21 * p.size;
   const shown = (id: PlayerButtonId) => !p.hidden.includes(id);
@@ -122,31 +171,21 @@ export function Controls(p: Props) {
         pointerEvents="box-none"
         style={[styles.bottom, { bottom: insets.bottom + 8, left: insets.left + 12, right: insets.right + 12 }]}>
         <Glass onMedia backdrop={p.backdrop} style={styles.panel}>
-          <View style={styles.timeline}>
-            <Text style={styles.time}>{formatTime(p.time)}</Text>
-            <Slider
-              accessibilityLabel="Seek bar"
-              style={{ flex: 1, height: 36 }}
-              minimumValue={0}
-              maximumValue={Math.max(p.duration, 1)}
-              value={p.time}
-              minimumTrackTintColor="#fff"
-              maximumTrackTintColor="#fff5"
-              thumbTintColor="#fff"
-              onSlidingStart={p.onScrubStart}
-              onValueChange={p.onScrub}
-              onSlidingComplete={p.onScrubEnd}
-            />
-            <Pressable accessibilityLabel="Toggle remaining time" onPress={p.onToggleRemaining} hitSlop={12}>
-              <Text style={styles.time}>{p.showRemaining ? `-${formatTime(p.duration - p.time)}` : formatTime(p.duration)}</Text>
-            </Pressable>
-          </View>
+          <Timeline
+            timeChannel={p.timeChannel}
+            duration={p.duration}
+            showRemaining={p.showRemaining}
+            onScrubStart={p.onScrubStart}
+            onScrub={p.onScrub}
+            onScrubEnd={p.onScrubEnd}
+            onToggleRemaining={p.onToggleRemaining}
+          />
           {bottom.length > 0 && <View style={styles.actions}>{bottom}</View>}
         </Glass>
       </View>
     </View>
   );
-}
+});
 
 /** Shown while the controls are locked. */
 export function UnlockButton({ onPress, size, backdrop }: { onPress: () => void; size: number; backdrop: number }) {

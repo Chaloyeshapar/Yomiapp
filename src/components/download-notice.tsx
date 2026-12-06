@@ -9,18 +9,14 @@ import { useColors } from '../theme';
 import { TAB_BAR_HEIGHT } from './tab-bar';
 import { Icon } from './ui';
 
+import type { DownloadJob } from '../lib/types';
+
 const sizeLabel = (bytes: number) => bytes === 0 ? '0 B' : formatSize(bytes);
 
-/** A compact, app-wide download status notice. Tap it to open the full queue. */
-export function DownloadNotice() {
-  const job = downloadJobsStore.useSelector((jobs) => jobs.find((item) => item.status === 'active') ?? jobs.find((item) => item.status === 'queued'));
-  const queued = downloadJobsStore.useSelector((jobs) => jobs.filter((item) => item.status === 'active' || item.status === 'queued').length);
+function ActiveDownloadNotice({ job, queued, tabRoute }: { job: DownloadJob; queued: number; tabRoute: boolean }) {
   const progress = useDownloadProgress();
-  const segments = useSegments();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-
-  if (!job || segments.includes('player') || segments.includes('downloads')) return null;
 
   const metrics = progress[job.uri];
   const bytes = Math.min(job.size, Math.max(0, metrics?.bytes ?? 0));
@@ -29,7 +25,6 @@ export function DownloadNotice() {
   const active = job.status === 'active';
   const speed = metrics?.bytesPerSecond ?? 0;
   const eta = metrics?.secondsRemaining;
-  const tabRoute = segments.includes('(tabs)');
 
   return (
     <Pressable
@@ -68,6 +63,17 @@ export function DownloadNotice() {
       </View>
     </Pressable>
   );
+}
+
+/** A compact, app-wide download status notice. Tap it to open the full queue. */
+export function DownloadNotice() {
+  const job = downloadJobsStore.useSelector((jobs) => jobs.find((item) => item.status === 'active') ?? jobs.find((item) => item.status === 'queued'));
+  const queued = downloadJobsStore.useSelector((jobs) => jobs.filter((item) => item.status === 'active' || item.status === 'queued').length);
+  const segments = useSegments();
+
+  if (!job || segments.includes('player') || segments.includes('downloads')) return null;
+
+  return <ActiveDownloadNotice job={job} queued={queued} tabRoute={segments.includes('(tabs)')} />;
 }
 
 const styles = StyleSheet.create({

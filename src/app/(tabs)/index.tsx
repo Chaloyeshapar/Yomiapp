@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Linking, View } from 'react-native';
 
 import { LayoutButton } from '../../components/layout';
@@ -12,21 +12,37 @@ import { Button, Empty, Fab, IconButton, Row } from '../../components/ui';
 import { chooseMoreVideos, groupFolders, refreshLibrary, sortFolders, sortVideos, treeLevel, treeRoot, useLibrary } from '../../lib/library';
 import { play } from '../../lib/play';
 import { downloadJobsStore, historyStore, playbackStore, prefsStore, setPrefs } from '../../lib/store';
+import type { SortBy, Video } from '../../lib/types';
 import { useColors } from '../../theme';
 
 const openFolder = (f: { path: string }) => router.push({ pathname: '/folder', params: { path: f.path } });
+const ICON_SIZE = 20;
+const renderHeaderLogo = () => (
+  <View style={{ marginLeft: 16 }}>
+    <AnimatedLogo size={36} />
+  </View>
+);
 
-export default function VideosScreen() {
-  const colors = useColors();
-  const prefs = prefsStore.use();
-  const history = historyStore.use();
-  const { status, videos, allVideos, canAskAgain, limited, error } = useLibrary();
-  const [settings, setSettings] = useState(false);
+function HeaderActions({ onOpenSettings }: { onOpenSettings: () => void }) {
   const downloading = downloadJobsStore.useSelector((jobs) => jobs.length > 0);
-  // Keep the Downloads shortcut visible whether or not its tab is shown.
-  const iconSize = 20;
+  return (
+    <View style={{ flexDirection: 'row', paddingRight: 4 }}>
+      <IconButton
+        size={ICON_SIZE}
+        icon={downloading ? 'arrow-down-circle' : 'download-outline'}
+        label={downloading ? 'Downloads, unfinished downloads waiting' : 'Downloads'}
+        onPress={() => router.navigate('/downloads')}
+      />
+      <IconButton size={ICON_SIZE} icon="search" label="Search" onPress={() => router.push('/search')} />
+      <LayoutButton area="home" size={ICON_SIZE} />
+      <IconButton size={ICON_SIZE} icon="options-outline" label="Quick settings" onPress={onOpenSettings} />
+      <IconButton size={ICON_SIZE} icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
+    </View>
+  );
+}
 
-  // The most recently played item that is still around.
+function ResumeFab({ videos, sortBy, ascending }: { videos: Video[]; sortBy: SortBy; ascending: boolean }) {
+  const history = historyStore.use();
   const recentUri = playbackStore.useSelector((all) => {
     let uri = '';
     let at = -1;
@@ -37,22 +53,42 @@ export default function VideosScreen() {
     return uri;
   });
   const recent = useMemo(() => history.find((e) => e.uri === recentUri), [history, recentUri]);
-  const { sortBy, ascending, viewMode } = prefs;
+  if (!recent) return null;
+
+  const resume = () => {
+    const index = videos.findIndex((v) => v.uri === recent.uri);
+    if (index < 0) return play([recent]);
+    const siblings = sortVideos(videos.filter((v) => v.folder === videos[index].folder), { sortBy, ascending });
+    play(siblings, siblings.findIndex((v) => v.uri === recent.uri));
+  };
+
+  return <Fab bottom={TAB_BAR_HEIGHT + 20} icon="play" label="Resume last video" onPress={resume} />;
+}
+
+export default function VideosScreen() {
+  const colors = useColors();
+  const sortBy = prefsStore.useSelector((p) => p.sortBy);
+  const ascending = prefsStore.useSelector((p) => p.ascending);
+  const viewMode = prefsStore.useSelector((p) => p.viewMode);
+  const { status, videos, allVideos, canAskAgain, limited, error } = useLibrary();
+  const [settings, setSettings] = useState(false);
+
   const sort = useMemo(() => ({ sortBy, ascending }), [sortBy, ascending]);
-  const sorted = useMemo(() => sortVideos(videos, sort), [videos, sort]);
+  const sorted = useMemo(() => (viewMode === 'videos' ? sortVideos(videos, sort) : []), [videos, sort, viewMode]);
   const level = useMemo(
-    () => (viewMode === 'tree' ? treeLevel(videos, treeRoot(videos)) : { folders: groupFolders(videos), videos: [] as typeof videos }),
+    () => (viewMode === 'videos' ? { folders: [], videos: [] as Video[] } : viewMode === 'tree' ? treeLevel(videos, treeRoot(videos)) : { folders: groupFolders(videos), videos: [] as Video[] }),
     [videos, viewMode],
   );
   const levelFolders = useMemo(() => sortFolders(level.folders, sort), [level, sort]);
   const levelVideos = useMemo(() => sortVideos(level.videos, sort), [level, sort]);
-  const resume = () => {
-    if (!recent) return;
-    const index = videos.findIndex((v) => v.uri === recent.uri);
-    if (index < 0) return play([recent]);
-    const siblings = sortVideos(videos.filter((v) => v.folder === videos[index].folder), sort);
-    play(siblings, siblings.findIndex((v) => v.uri === recent.uri));
-  };
+
+  const openSettings = useCallback(() => setSettings(true), []);
+  const headerRight = useCallback(() => <HeaderActions onOpenSettings={openSettings} />, [openSettings]);
+  const screenOptions = useMemo(() => ({
+    title: 'Yomi',
+    headerLeft: renderHeaderLogo,
+    headerRight,
+  }), [headerRight]);
 
   let content;
   if (status === 'loading') content = <ActivityIndicator style={{ flex: 1 }} color={colors.text} />;
@@ -88,27 +124,12 @@ export default function VideosScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Tabs.Screen
-        options={{
-          title: 'Yomi',
-          headerLeft: () => <View style={{ marginLeft: 16 }}><AnimatedLogo size={36} /></View>,
-          headerRight: () => (
-            <View style={{ flexDirection: 'row', paddingRight: 4 }}>
-              <IconButton size={iconSize} icon={downloading ? 'arrow-down-circle' : 'download-outline'}
-                label={downloading ? 'Downloads, unfinished downloads waiting' : 'Downloads'} onPress={() => router.navigate('/downloads')} />
-              <IconButton size={iconSize} icon="search" label="Search" onPress={() => router.push('/search')} />
-              <LayoutButton area="home" size={iconSize} />
-              <IconButton size={iconSize} icon="options-outline" label="Quick settings" onPress={() => setSettings(true)} />
-              <IconButton size={iconSize} icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} />
-            </View>
-          ),
-        }}
-      />
+      <Tabs.Screen options={screenOptions} />
       {limited && videos.length > 0 && (
         <Row icon="eye" iconColor="#FF9F0A" title="Showing only the videos you picked" subtitle="Tap to allow more" onPress={() => void chooseMoreVideos()} />
       )}
       {content}
-      {recent && <Fab bottom={TAB_BAR_HEIGHT + 20} icon="play" label="Resume last video" onPress={resume} />}
+      <ResumeFab videos={videos} sortBy={sortBy} ascending={ascending} />
       <QuickSettings visible={settings} onClose={() => setSettings(false)} />
     </View>
   );

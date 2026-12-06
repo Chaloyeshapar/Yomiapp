@@ -6,8 +6,9 @@ import { NavigationBar } from 'expo-navigation-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSize } from 'expo-video';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, AppState, PixelRatio, Platform, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { Glass } from '../components/glass';
 import { Button, Icon } from '../components/ui';
@@ -16,10 +17,10 @@ import { getQueue, setQueueIndex, subscribeQueue } from '../lib/play';
 import { resolveSource } from '../lib/sources';
 import { addToHistory, playbackStore, prefsStore, savePlayback, setPrefs } from '../lib/store';
 import { audioTrackKey, audioTrackName, selectedAudioTrackKey } from '../lib/audio-tracks';
-import { activeText, parseSubtitles, type Cue } from '../lib/subtitles';
+import { parseSubtitles, type Cue } from '../lib/subtitles';
 import type { ContentScale, LoopMode, PlaybackState, PlayItem } from '../lib/types';
 import { Controls, UnlockButton, type Panel } from './Controls';
-import { GestureLayer, type Feedback, type Zoom } from './gestures';
+import { GestureLayer, type Feedback, type ZoomValues } from './gestures';
 import { finishedForReal, neighbour, playOrder } from './queue-order';
 import { Option, SidePanel } from './SidePanel';
 import { SubtitleOverlay } from './SubtitleOverlay';
@@ -29,16 +30,52 @@ const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 const SCALES: [ContentScale, string][] = [['fit', 'Best fit'], ['stretch', 'Stretch'], ['crop', 'Crop'], ['original', '100%']];
 const CONTENT_FIT = { fit: 'contain', stretch: 'fill', crop: 'cover', original: 'contain' } as const;
 const NEXT_LOOP: Record<LoopMode, LoopMode> = { off: 'one', one: 'all', all: 'off' };
-const NO_ZOOM: Zoom = { scale: 1, x: 0, y: 0 };
 
 const trackKey = (t: SubtitleTrack | AudioTrack) => `${t.language}|${t.label}`;
 const trackName = (t: SubtitleTrack | AudioTrack) => t.label || t.name || t.language || 'Unknown track';
 const speaks = (t: SubtitleTrack | AudioTrack, language: string) => !!language && !!t.language?.toLowerCase().startsWith(language);
 
-function leave() {
-  if (router.canGoBack()) router.back();
-  else router.replace('/');
+function createChannel<T>(initial: T) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    set: (next: T) => {
+      if (Object.is(next, value)) return;
+      value = next;
+      listeners.forEach((l) => l());
+    },
+  };
 }
+
+type FeedbackChannel = ReturnType<typeof createChannel<Feedback>>;
+
+const FeedbackOverlay = memo(function FeedbackOverlay({ channel }: { channel: FeedbackChannel }) {
+  const feedback = useSyncExternalStore(channel.subscribe, channel.get);
+  if (!feedback) return null;
+  return (
+    <View style={styles.feedback} pointerEvents="none" accessibilityLiveRegion="polite">
+      <Glass onMedia style={styles.bubble}>
+        {feedback.kind === 'seek' && (
+          <Text style={styles.big}>
+            {formatTime(feedback.time)}  [{feedback.delta < 0 ? '-' : '+'}{formatTime(Math.abs(feedback.delta))}]
+          </Text>
+        )}
+        {(feedback.kind === 'volume' || feedback.kind === 'brightness') && (
+          <>
+            <Icon name={feedback.kind === 'volume' ? 'volume-high' : 'sunny'} color="#fff" />
+            <Text style={styles.big}>{Math.round(feedback.value * 100)}%</Text>
+          </>
+        )}
+        {feedback.kind === 'text' && <Text style={styles.big}>{feedback.text}</Text>}
+      </Glass>
+    </View>
+  );
+});
 
 export function PlayerScreen() {
   const queue = useSyncExternalStore(subscribeQueue, getQueue);
@@ -54,7 +91,9 @@ export function PlayerScreen() {
   const isFocused = useIsFocused();
   useEffect(() => { focused.current = isFocused; }, [isFocused]);
 
-  const [time, setTime] = useState(0);
+  const timeChannel = useMemo(() => createChannel(0), []);
+  const feedbackChannel = useMemo(() => createChannel<Feedback>(null), []);
+
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
@@ -68,16 +107,25 @@ export function PlayerScreen() {
   const [delay, setDelay] = useState(0);
   const [speed, setSpeed] = useState(prefs.speed);
   const [scale, setScale] = useState<ContentScale>(prefs.scale);
-  const [zoom, setZoom] = useState<Zoom>(NO_ZOOM);
   const [controls, setControls] = useState(true);
   const [locked, setLocked] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [scrub, setScrub] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<Feedback>(null);
   const [inPip, setInPip] = useState(false);
   const [rotation, setRotation] = useState<'landscape' | 'portrait' | null>(null);
   const [retry, setRetry] = useState(0);
-  const [activity, setActivity] = useState(0);
+
+  const zoomScale = useSharedValue(1);
+  const zoomX = useSharedValue(0);
+  const zoomY = useSharedValue(0);
+  const zoom = useMemo<ZoomValues>(() => ({ scale: zoomScale, x: zoomX, y: zoomY }), [zoomScale, zoomX, zoomY]);
+  const resetZoom = useCallback(() => {
+    zoomScale.value = 1;
+    zoomX.value = 0;
+    zoomY.value = 0;
+  }, [zoomScale, zoomX, zoomY]);
+  const stageZoomStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: zoomX.value }, { translateY: zoomY.value }, { scale: zoomScale.value }],
+  }));
 
   const order = useMemo(
     () => playOrder(queue.items.length, getQueue().index, prefs.shuffle),
@@ -95,7 +143,19 @@ export function PlayerScreen() {
   const source = useRef<string | null>(null);
   const boostFrom = useRef<number | null>(null);
   const feedbackTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const scrubbing = useRef(false);
+  const seekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastSeekAt = useRef(0);
+  const pendingSeek = useRef<number | null>(null);
+  const lastOrientationLock = useRef<ScreenOrientation.OrientationLock | null>(null);
   const brightness = useRef<{ original: number | null; current: number | null }>({ original: null, current: null });
+
+  const leave = useCallback(() => {
+    player.pause();
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  }, [player]);
 
   const persist = useCallback(() => {
     const current = loaded.current;
@@ -125,9 +185,12 @@ export function PlayerScreen() {
     loaded.current = null;
     pending.current = item;
     source.current = null;
+    scrubbing.current = false;
+    pendingSeek.current = null;
+    if (seekTimer.current) { clearTimeout(seekTimer.current); seekTimer.current = undefined; }
     progress.current = { position: 0, duration: 0, savedAt: 0 };
+    timeChannel.set(0);
     setError('');
-    setTime(0);
     setDuration(0);
     setVideoSize(null);
     setAudioTracks([]);
@@ -137,7 +200,7 @@ export function PlayerScreen() {
     setCues([]);
     setExternalName('');
     setDelay(0);
-    setZoom(NO_ZOOM);
+    resetZoom();
     setRotation(null);
     (async () => {
       try {
@@ -191,7 +254,7 @@ export function PlayerScreen() {
     let start = 0;
     if (prefs.resume && saved && saved.position > 1 && saved.position < length - 3) start = saved.position;
     if (start) player.currentTime = start;
-    setTime(start);
+    timeChannel.set(start);
     progress.current = { position: start, duration: length, savedAt: 0 };
 
     const rate = selections?.speed ?? prefs.speed;
@@ -236,9 +299,9 @@ export function PlayerScreen() {
 
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (!loaded.current) return;
-    setTime(currentTime);
     progress.current.position = currentTime;
-    if (Date.now() - progress.current.savedAt > 5000) persist();
+    if (!scrubbing.current) timeChannel.set(currentTime);
+    if (Date.now() - progress.current.savedAt > 10_000) persist();
   });
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     setPlaying(isPlaying);
@@ -299,6 +362,8 @@ export function PlayerScreen() {
       app.remove();
       persist();
       clearTimeout(feedbackTimer.current);
+      clearTimeout(hideTimer.current);
+      clearTimeout(seekTimer.current);
       showSystemVolumeUI(true);
       const { current, original } = brightness.current;
       if (current !== null && prefsStore.get().rememberBrightness) setPrefs({ brightness: current });
@@ -315,47 +380,121 @@ export function PlayerScreen() {
     else if (mode === 'portrait') lock = OrientationLock.PORTRAIT_UP;
     else if (mode === 'auto') lock = OrientationLock.DEFAULT;
     else if (videoSize?.width) lock = videoSize.width >= videoSize.height ? OrientationLock.LANDSCAPE : OrientationLock.PORTRAIT_UP;
-    if (lock !== null) ScreenOrientation.lockAsync(lock).catch(() => {});
+    if (lock !== null && lock !== lastOrientationLock.current) {
+      lastOrientationLock.current = lock;
+      ScreenOrientation.lockAsync(lock).catch(() => {});
+    }
   }, [rotation, prefs.orientation, videoSize?.width, videoSize?.height]);
 
   const visible = controls && !inPip;
+  const hideState = useRef({ controls, playing, panel, timeout: prefs.controlsTimeout });
+  hideState.current = { controls, playing, panel, timeout: prefs.controlsTimeout };
+
+  const clearHideTimer = useCallback(() => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = undefined;
+    }
+  }, []);
+
+  const scheduleHideTimer = useCallback(() => {
+    clearHideTimer();
+    const { controls: shown, playing: active, panel: openPanel, timeout } = hideState.current;
+    if (!shown || !active || openPanel || scrubbing.current) return;
+    hideTimer.current = setTimeout(() => {
+      hideTimer.current = undefined;
+      setControls(false);
+    }, timeout * 1000);
+  }, [clearHideTimer]);
+
   useEffect(() => {
-    if (!controls || !playing || panel || scrub !== null) return;
-    const timer = setTimeout(() => setControls(false), prefs.controlsTimeout * 1000);
-    return () => clearTimeout(timer);
-  }, [controls, playing, panel, scrub, activity, prefs.controlsTimeout]);
+    scheduleHideTimer();
+    return clearHideTimer;
+  }, [controls, playing, panel, prefs.controlsTimeout, scheduleHideTimer, clearHideTimer]);
 
-  const touched = () => setActivity((n) => n + 1);
-
-  const show = (value: Feedback, hideAfter?: number) => {
+  const show = useCallback((value: Feedback, hideAfter?: number) => {
     clearTimeout(feedbackTimer.current);
-    if (value) setFeedback(value);
-    if (hideAfter) feedbackTimer.current = setTimeout(() => setFeedback(null), hideAfter);
-    else if (!value) setFeedback(null);
-  };
+    if (value) feedbackChannel.set(value);
+    if (hideAfter) feedbackTimer.current = setTimeout(() => feedbackChannel.set(null), hideAfter);
+    else if (!value) feedbackChannel.set(null);
+  }, [feedbackChannel]);
 
-  const seek = (target: number) => {
+  const seek = useCallback((target: number) => {
     if (!loaded.current) return;
     const position = clamp(target, 0, progress.current.duration);
     player.currentTime = position;
     progress.current.position = position;
-    setTime(position);
-  };
-  const setScrubbing = (on: boolean) => {
-    player.scrubbingModeOptions = { scrubbingModeEnabled: on };
-  };
-  const togglePlay = () => {
-    touched();
+    timeChannel.set(position);
+  }, [player, timeChannel]);
+
+  const beginScrub = useCallback(() => {
+    scrubbing.current = true;
+    clearHideTimer();
+    player.seekTolerance = { toleranceBefore: 1, toleranceAfter: 1 };
+    player.scrubbingModeOptions = { scrubbingModeEnabled: true };
+  }, [clearHideTimer, player]);
+
+  const scrubSeek = useCallback((target: number) => {
+    if (!loaded.current) return;
+    const position = clamp(target, 0, progress.current.duration);
+    progress.current.position = position;
+    timeChannel.set(position);
+    const now = Date.now();
+    const elapsed = now - lastSeekAt.current;
+    if (elapsed >= 110) {
+      lastSeekAt.current = now;
+      pendingSeek.current = null;
+      if (seekTimer.current) {
+        clearTimeout(seekTimer.current);
+        seekTimer.current = undefined;
+      }
+      player.currentTime = position;
+    } else {
+      pendingSeek.current = position;
+      if (!seekTimer.current) {
+        seekTimer.current = setTimeout(() => {
+          seekTimer.current = undefined;
+          if (pendingSeek.current !== null && scrubbing.current) {
+            lastSeekAt.current = Date.now();
+            player.currentTime = pendingSeek.current;
+            pendingSeek.current = null;
+          }
+        }, 110 - elapsed);
+      }
+    }
+  }, [player, timeChannel]);
+
+  const endScrub = useCallback((target: number) => {
+    scrubbing.current = false;
+    pendingSeek.current = null;
+    if (seekTimer.current) {
+      clearTimeout(seekTimer.current);
+      seekTimer.current = undefined;
+    }
+    player.seekTolerance = { toleranceBefore: 0, toleranceAfter: 0 };
+    player.scrubbingModeOptions = { scrubbingModeEnabled: false };
+    if (loaded.current) {
+      const position = clamp(target, 0, progress.current.duration);
+      player.currentTime = position;
+      progress.current.position = position;
+      timeChannel.set(position);
+    }
+    scheduleHideTimer();
+  }, [player, scheduleHideTimer, timeChannel]);
+
+  const togglePlay = useCallback(() => {
+    scheduleHideTimer();
     if (player.playing) return player.pause();
     if (progress.current.duration > 0 && progress.current.position >= progress.current.duration - 0.5) seek(0);
     player.play();
-  };
-  const goTo = (index: number | null) => {
+  }, [player, scheduleHideTimer, seek]);
+
+  const goTo = useCallback((index: number | null) => {
     if (index === null) return;
     persist();
     loaded.current = null;
     setQueueIndex(index);
-  };
+  }, [persist]);
 
   const chooseSubtitle = (track: SubtitleTrack | null) => {
     player.subtitleTrack = track;
@@ -386,11 +525,29 @@ export function PlayerScreen() {
     remember({ speed: rate });
   };
 
+  const onPipStart = useCallback(() => { setInPip(true); setPanel(null); }, []);
+  const onPipStop = useCallback(() => setInPip(false), []);
+  const onNext = useCallback(() => goTo(next), [goTo, next]);
+  const onPrevious = useCallback(() => goTo(previous), [goTo, previous]);
+  const onToggleRemaining = useCallback(() => setPrefs({ showRemaining: !prefsStore.get().showRemaining }), []);
+  const onLock = useCallback(() => setLocked(true), []);
+  const onRotate = useCallback(() => {
+    const wide = videoSize ? videoSize.width >= videoSize.height : true;
+    const current = rotation ?? (prefs.orientation === 'portrait' || (prefs.orientation === 'video' && !wide) ? 'portrait' : 'landscape');
+    setRotation(current === 'landscape' ? 'portrait' : 'landscape');
+  }, [videoSize, rotation, prefs.orientation]);
+  const onLoop = useCallback(() => setPrefs({ loop: NEXT_LOOP[prefsStore.get().loop] }), []);
+  const onShuffle = useCallback(() => setPrefs({ shuffle: !prefsStore.get().shuffle }), []);
+  const onPip = useCallback(() => view.current?.startPictureInPicture().catch(() => Alert.alert('Picture-in-picture is not available')), []);
+  const onBackground = useCallback(() => {
+    const nextBg = !prefsStore.get().backgroundPlay;
+    setPrefs({ backgroundPlay: nextBg });
+    show({ kind: 'text', text: `Background playback ${nextBg ? 'on' : 'off'}` }, 1200);
+  }, [show]);
+
   if (!item) return <View style={styles.root} />;
 
   const original = scale === 'original' && videoSize?.width;
-  const position = scrub ?? time;
-  const cueText = subtitle === 'external' ? activeText(cues, time - delay) : '';
 
   return (
     <View style={styles.root}>
@@ -398,10 +555,10 @@ export function PlayerScreen() {
       <NavigationBar hidden={!visible || locked} />
 
       <View style={styles.stage} pointerEvents="none">
-        <View
+        <Animated.View
           style={[
             original ? { width: videoSize.width / PixelRatio.get(), height: videoSize.height / PixelRatio.get() } : StyleSheet.absoluteFill,
-            { transform: [{ translateX: zoom.x }, { translateY: zoom.y }, { scale: zoom.scale }] },
+            stageZoomStyle,
           ]}>
           <VideoView
             ref={view}
@@ -413,25 +570,32 @@ export function PlayerScreen() {
             surfaceType="textureView"
             allowsPictureInPicture
             startsPictureInPictureAutomatically={prefs.autoPip && playing}
-            onPictureInPictureStart={() => { setInPip(true); setPanel(null); }}
-            onPictureInPictureStop={() => setInPip(false)}
+            onPictureInPictureStart={onPipStart}
+            onPictureInPictureStop={onPipStop}
           />
-        </View>
+        </Animated.View>
       </View>
 
-      <SubtitleOverlay text={cueText} prefs={prefs} raised={visible && !locked} />
+      <SubtitleOverlay
+        active={subtitle === 'external'}
+        cues={cues}
+        delay={delay}
+        timeChannel={timeChannel}
+        prefs={prefs}
+        raised={visible && !locked}
+      />
 
       {!inPip && (
         <GestureLayer
           prefs={prefs}
           locked={locked}
           zoom={zoom}
-          setZoom={setZoom}
           getTime={() => progress.current.position}
           getDuration={() => progress.current.duration}
           isPlaying={() => player.playing}
-          seek={seek}
-          setScrubbing={setScrubbing}
+          beginScrub={beginScrub}
+          scrubSeek={scrubSeek}
+          endScrub={endScrub}
           skip={(seconds) => seek(progress.current.position + seconds)}
           togglePlay={togglePlay}
           toggleControls={() => setControls((c) => !c)}
@@ -451,31 +615,14 @@ export function PlayerScreen() {
         />
       )}
 
-      {feedback && !inPip && (
-        <View style={styles.feedback} pointerEvents="none" accessibilityLiveRegion="polite">
-          <Glass onMedia style={styles.bubble}>
-            {feedback.kind === 'seek' && (
-              <Text style={styles.big}>
-                {formatTime(feedback.time)}  [{feedback.delta < 0 ? '-' : '+'}{formatTime(Math.abs(feedback.delta))}]
-              </Text>
-            )}
-            {(feedback.kind === 'volume' || feedback.kind === 'brightness') && (
-              <>
-                <Icon name={feedback.kind === 'volume' ? 'volume-high' : 'sunny'} color="#fff" />
-                <Text style={styles.big}>{Math.round(feedback.value * 100)}%</Text>
-              </>
-            )}
-            {feedback.kind === 'text' && <Text style={styles.big}>{feedback.text}</Text>}
-          </Glass>
-        </View>
-      )}
+      {!inPip && <FeedbackOverlay channel={feedbackChannel} />}
 
       {visible && !locked && !panel && (
-        <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={touched}>
+        <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={scheduleHideTimer}>
           <Controls
             title={item.title}
             playing={playing}
-            time={position}
+            timeChannel={timeChannel}
             duration={duration}
             loop={prefs.loop}
             shuffle={prefs.shuffle}
@@ -490,30 +637,19 @@ export function PlayerScreen() {
             hidden={prefs.hiddenButtons}
             onBack={leave}
             onPlayPause={togglePlay}
-            onNext={() => goTo(next)}
-            onPrevious={() => goTo(previous)}
-            onScrubStart={() => { setScrubbing(true); setScrub(time); }}
-            onScrub={(t) => {
-              if (scrub === null) return;
-              setScrub(t);
-              player.currentTime = t;
-            }}
-            onScrubEnd={(t) => { seek(t); setScrub(null); setScrubbing(false); }}
-            onToggleRemaining={() => setPrefs({ showRemaining: !prefs.showRemaining })}
+            onNext={onNext}
+            onPrevious={onPrevious}
+            onScrubStart={beginScrub}
+            onScrub={scrubSeek}
+            onScrubEnd={endScrub}
+            onToggleRemaining={onToggleRemaining}
             onPanel={setPanel}
-            onLock={() => setLocked(true)}
-            onRotate={() => {
-              const wide = videoSize ? videoSize.width >= videoSize.height : true;
-              const current = rotation ?? (prefs.orientation === 'portrait' || (prefs.orientation === 'video' && !wide) ? 'portrait' : 'landscape');
-              setRotation(current === 'landscape' ? 'portrait' : 'landscape');
-            }}
-            onLoop={() => setPrefs({ loop: NEXT_LOOP[prefs.loop] })}
-            onShuffle={() => setPrefs({ shuffle: !prefs.shuffle })}
-            onPip={() => view.current?.startPictureInPicture().catch(() => Alert.alert('Picture-in-picture is not available'))}
-            onBackground={() => {
-              setPrefs({ backgroundPlay: !prefs.backgroundPlay });
-              show({ kind: 'text', text: `Background playback ${prefs.backgroundPlay ? 'off' : 'on'}` }, 1200);
-            }}
+            onLock={onLock}
+            onRotate={onRotate}
+            onLoop={onLoop}
+            onShuffle={onShuffle}
+            onPip={onPip}
+            onBackground={onBackground}
           />
         </View>
       )}
@@ -596,7 +732,7 @@ export function PlayerScreen() {
         <SidePanel title="Video scale" onClose={() => setPanel(null)}>
           {SCALES.map(([value, label]) => (
             <Option key={value} label={label} selected={scale === value}
-              onPress={() => { setScale(value); setZoom(NO_ZOOM); setPrefs({ scale: value }); setPanel(null); }} />
+              onPress={() => { setScale(value); resetZoom(); setPrefs({ scale: value }); setPanel(null); }} />
           ))}
         </SidePanel>
       )}

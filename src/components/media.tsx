@@ -10,7 +10,7 @@ import { formatSize, formatTime, stripExtension } from '../lib/format';
 import type { LayoutArea } from '../lib/layout';
 import { deleteVideos, fileSize, refreshLibrary } from '../lib/library';
 import { play } from '../lib/play';
-import { playbackStore, prefsStore, type Prefs } from '../lib/store';
+import { playbackStore, prefsStore } from '../lib/store';
 import type { Folder, PlaybackState, Video } from '../lib/types';
 import { useColors } from '../theme';
 import { FolderMenu } from './folder-menu';
@@ -23,18 +23,23 @@ function isNew(video: Video, state: PlaybackState | undefined, days: number) {
   return !state?.lastPlayed && Date.now() - video.modified < days * 86_400_000;
 }
 
-const VideoItem = memo(function VideoItem({ video, index, prefs, last, grid, selected, selecting, onPress, onLongPress }: {
-  video: Video; index: number; prefs: Prefs; last: boolean; grid: boolean;
-  selected: boolean; selecting: boolean; onPress: (video: Video, index: number) => void; onLongPress: (video: Video) => void;
+const VideoItem = memo(function VideoItem({
+  video, index, showThumbnail, showDuration, showExtension, showPath, showResolution, showSize, showProgress, newDays,
+  last, grid, selected, selecting, onPress, onLongPress,
+}: {
+  video: Video; index: number; showThumbnail: boolean; showDuration: boolean; showExtension: boolean;
+  showPath: boolean; showResolution: boolean; showSize: boolean; showProgress: boolean; newDays: number;
+  last: boolean; grid: boolean; selected: boolean; selecting: boolean;
+  onPress: (video: Video, index: number) => void; onLongPress: (video: Video) => void;
 }) {
   const colors = useColors();
   // Each row follows only its own saved position, so playing a video does not redraw the list.
   const state: PlaybackState | undefined = playbackStore.useSelector((all) => all[video.uri]);
   const progress = state && state.duration > 0 ? Math.min(1, state.position / state.duration) : 0;
   const details = [
-    prefs.showResolution && video.height ? `${Math.min(video.width, video.height)}p` : null,
-    prefs.showSize ? formatSize(fileSize(video.uri)) : null,
-    prefs.showPath ? video.folder : null,
+    showResolution && video.height ? `${Math.min(video.width, video.height)}p` : null,
+    showSize ? formatSize(fileSize(video.uri)) : null,
+    showPath ? video.folder : null,
   ].filter(Boolean).join(' · ');
 
   return (
@@ -44,33 +49,80 @@ const VideoItem = memo(function VideoItem({ video, index, prefs, last, grid, sel
       accessibilityState={{ selected }}
       android_ripple={{ color: '#8883' }}
       style={[grid ? styles.card : styles.item, selected && { backgroundColor: colors.fill }]}>
-      {prefs.showThumbnail && (
+      {showThumbnail && (
         <View style={[styles.thumb, grid ? styles.thumbGrid : styles.thumbList, { backgroundColor: colors.fill }]}>
           <Icon name="film-outline" color={colors.muted} />
           {/* Glide on Android renders a frame straight from the video file. */}
-          {Platform.OS === 'android' && <Image source={video.uri} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={video.id} />}
-          {prefs.showDuration && <Text style={styles.badge}>{formatTime(video.duration)}</Text>}
-          {prefs.showProgress && progress > 0 && <View style={[styles.progress, { width: `${progress * 100}%` }]} />}
+          {Platform.OS === 'android' && (
+            <Image
+              source={video.uri}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              recyclingKey={video.id}
+              decodeFormat="rgb"
+              cachePolicy="memory-disk"
+            />
+          )}
+          {showDuration && <Text style={styles.badge}>{formatTime(video.duration)}</Text>}
+          {showProgress && progress > 0 && <View style={[styles.progress, { width: `${progress * 100}%` }]} />}
           {selected && <View style={styles.check}><Icon name="checkmark-circle" color="#fff" size={32} /></View>}
         </View>
       )}
       <View style={grid ? { paddingTop: 6 } : { flex: 1 }}>
         <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, fontWeight: last ? '800' : '500', textDecorationLine: last ? 'underline' : 'none' }}>
-          {prefs.showExtension ? video.title : stripExtension(video.title)}
+          {showExtension ? video.title : stripExtension(video.title)}
         </Text>
         {!!details && <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, marginTop: 3 }}>{details}</Text>}
-        {!prefs.showThumbnail && prefs.showDuration && <Text style={{ color: colors.muted, fontSize: 12 }}>{formatTime(video.duration)}</Text>}
-        {isNew(video, state, prefs.newDays) && <Text style={[styles.new, { color: colors.onPrimary, backgroundColor: colors.primary }]}>NEW</Text>}
+        {!showThumbnail && showDuration && <Text style={{ color: colors.muted, fontSize: 12 }}>{formatTime(video.duration)}</Text>}
+        {isNew(video, state, newDays) && <Text style={[styles.new, { color: colors.onPrimary, backgroundColor: colors.primary }]}>NEW</Text>}
       </View>
-      {selecting && !prefs.showThumbnail && <Icon name={selected ? 'checkmark-circle' : 'ellipse-outline'} />}
+      {selecting && !showThumbnail && <Icon name={selected ? 'checkmark-circle' : 'ellipse-outline'} />}
     </Pressable>
   );
 });
 
+const FolderItem = memo(function FolderItem({
+  folder, columns, folderColor, showDuration, showPath, onOpen, onMenu,
+}: {
+  folder: Folder; columns: number; folderColor?: string; showDuration: boolean; showPath: boolean;
+  onOpen?: (folder: Folder) => void; onMenu: (folder: Folder) => void;
+}) {
+  const colors = useColors();
+  const color = folderColor ?? colors.primary;
+  if (columns > 1) {
+    return (
+      <Pressable
+        style={[styles.card, { width: `${100 / columns}%`, alignItems: 'center' }]}
+        onPress={() => onOpen?.(folder)}
+        onLongPress={() => onMenu(folder)}>
+        <Icon name="folder" size={96} color={color} />
+        <Text numberOfLines={2} style={{ color: colors.text, textAlign: 'center' }}>{folder.name}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{folder.videos.length} videos</Text>
+      </Pressable>
+    );
+  }
+  const detail = [
+    `${folder.videos.length} video${folder.videos.length === 1 ? '' : 's'}`,
+    showDuration ? formatTime(folder.duration) : null,
+    showPath ? folder.path : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <Row
+      left={<Icon name="folder" size={56} color={color} />}
+      title={folder.name}
+      subtitle={detail}
+      chevron
+      onPress={() => onOpen?.(folder)}
+      onLongPress={() => onMenu(folder)}
+    />
+  );
+});
+
 type Entry = { type: 'folder'; folder: Folder } | { type: 'video'; video: Video };
+const keyExtractor = (e: Entry) => (e.type === 'folder' ? `d:${e.folder.path}` : e.video.id);
 
 /** Folders and videos in one list, with long-press multi-selection. */
-export function MediaList({ area, folders = [], videos, onOpenFolder, empty = 'No videos found', bottomSpace = 96 }: {
+export const MediaList = memo(function MediaList({ area, folders = [], videos, onOpenFolder, empty = 'No videos found', bottomSpace = 96 }: {
   area: LayoutArea; folders?: Folder[]; videos: Video[]; onOpenFolder?: (folder: Folder) => void; empty?: string; bottomSpace?: number;
 }) {
   const colors = useColors();
@@ -135,6 +187,57 @@ export function MediaList({ area, folders = [], videos, onOpenFolder, empty = 'N
     } else run();
   };
 
+  const openMenu = useCallback((folder: Folder) => setMenu(folder), []);
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    refreshLibrary().finally(() => setRefreshing(false));
+  }, []);
+
+  const renderItem = useCallback(({ item, index }: { item: Entry; index: number }) => {
+    if (item.type === 'folder') {
+      const { folder } = item;
+      return (
+        <FolderItem
+          folder={folder}
+          columns={columns}
+          folderColor={prefs.folderColors[folder.path]}
+          showDuration={prefs.showDuration}
+          showPath={prefs.showPath}
+          onOpen={onOpenFolder}
+          onMenu={openMenu}
+        />
+      );
+    }
+    const { video } = item;
+    return (
+      <View style={{ width: `${100 / columns}%` }}>
+        <VideoItem
+          video={video}
+          index={index - folders.length}
+          showThumbnail={prefs.showThumbnail}
+          showDuration={prefs.showDuration}
+          showExtension={prefs.showExtension}
+          showPath={prefs.showPath}
+          showResolution={prefs.showResolution}
+          showSize={prefs.showSize}
+          showProgress={prefs.showProgress}
+          newDays={prefs.newDays}
+          last={lastPlayed === video.uri}
+          grid={columns > 1}
+          selected={selected.has(video.id)}
+          selecting={selecting}
+          onPress={pressVideo}
+          onLongPress={longPressVideo}
+        />
+      </View>
+    );
+  }, [
+    columns, folders.length, lastPlayed, longPressVideo, onOpenFolder, openMenu,
+    prefs.folderColors, prefs.newDays, prefs.showDuration, prefs.showExtension,
+    prefs.showPath, prefs.showProgress, prefs.showResolution, prefs.showSize,
+    prefs.showThumbnail, pressVideo, selected, selecting,
+  ]);
+
   return (
     <View style={{ flex: 1 }}>
       {selecting && (
@@ -152,55 +255,18 @@ export function MediaList({ area, folders = [], videos, onOpenFolder, empty = 'N
       <FlatList
         key={columns}
         data={data}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        windowSize={7}
-        updateCellsBatchingPeriod={40}
+        initialNumToRender={10}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        updateCellsBatchingPeriod={50}
         removeClippedSubviews={Platform.OS === 'android'}
         numColumns={columns}
         contentInsetAdjustmentBehavior="automatic"
-        keyExtractor={(e) => (e.type === 'folder' ? `d:${e.folder.path}` : e.video.id)}
+        keyExtractor={keyExtractor}
         contentContainerStyle={data.length ? { paddingBottom: bottomSpace, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
         ListEmptyComponent={<Empty icon="film-outline" title={empty} />}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); refreshLibrary().finally(() => setRefreshing(false)); }} />
-        }
-        renderItem={({ item, index }) => {
-          if (item.type === 'folder') {
-            const { folder } = item;
-            const detail = [
-              `${folder.videos.length} video${folder.videos.length === 1 ? '' : 's'}`,
-              prefs.showDuration ? formatTime(folder.duration) : null,
-              prefs.showPath ? folder.path : null,
-            ].filter(Boolean).join(' · ');
-            return columns > 1 ? (
-              <Pressable style={[styles.card, { width: `${100 / columns}%`, alignItems: 'center' }]} onPress={() => onOpenFolder?.(folder)} onLongPress={() => setMenu(folder)}>
-                <Icon name="folder" size={96} color={prefs.folderColors[folder.path] ?? colors.primary} />
-                <Text numberOfLines={2} style={{ color: colors.text, textAlign: 'center' }}>{folder.name}</Text>
-                <Text style={{ color: colors.muted, fontSize: 12 }}>{folder.videos.length} videos</Text>
-              </Pressable>
-            ) : (
-              <Row left={<Icon name="folder" size={56} color={prefs.folderColors[folder.path] ?? colors.primary} />} title={folder.name} subtitle={detail}
-                chevron onPress={() => onOpenFolder?.(folder)} onLongPress={() => setMenu(folder)} />
-            );
-          }
-          const { video } = item;
-          return (
-            <View style={{ width: `${100 / columns}%` }}>
-              <VideoItem
-                video={video}
-                index={index - folders.length}
-                prefs={prefs}
-                last={lastPlayed === video.uri}
-                grid={columns > 1}
-                selected={selected.has(video.id)}
-                selecting={selecting}
-                onPress={pressVideo}
-                onLongPress={longPressVideo}
-              />
-            </View>
-          );
-        }}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        renderItem={renderItem}
       />
       {menu && <FolderMenu folder={menu} onClose={() => setMenu(null)} />}
       {adding && <PlaylistPicker items={picked} onClose={() => { setAdding(false); clear(); }} />}
@@ -216,7 +282,7 @@ export function MediaList({ area, folders = [], videos, onOpenFolder, empty = 'N
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 8 },

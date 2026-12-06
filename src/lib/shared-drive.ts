@@ -55,7 +55,9 @@ export const sharedDriveSecondsLeft = () => Math.max(0, Math.floor(((openSession
 
 /** Remove credentials saved by older builds that unlocked the shared bucket locally. */
 export async function forgetLegacySharedR2Credentials(): Promise<void> {
-  r2Store.set((list) => list.filter((item) => item.id !== BUILTIN_R2_ID));
+  if (r2Store.get().some((item) => item.id === BUILTIN_R2_ID)) {
+    r2Store.set((list) => list.filter((item) => item.id !== BUILTIN_R2_ID));
+  }
   await Promise.all([
     SecureStore.deleteItemAsync(r2AccessKeyKey(BUILTIN_R2_ID)).catch(() => {}),
     SecureStore.deleteItemAsync(r2SecretKeyKey(BUILTIN_R2_ID)).catch(() => {}),

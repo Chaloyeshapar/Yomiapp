@@ -14,7 +14,8 @@ const all: TabInfo[] = [
 
 export default function TabLayout() {
   const colors = useColors();
-  const { showPlaylists, downloadsButton } = prefsStore.use();
+  const showPlaylists = prefsStore.useSelector((p) => p.showPlaylists);
+  const downloadsButton = prefsStore.useSelector((p) => p.downloadsButton);
   // The Downloads screen stays a route either way; only its place in the bar changes.
   const shown = all.filter((t) => (showPlaylists || t.name !== 'playlists') && (downloadsButton !== 'home' || t.name !== 'downloads'));
 

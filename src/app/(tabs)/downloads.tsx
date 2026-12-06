@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { Card, Cards, LayoutButton, useColumns } from '../../components/layout';
 import { Button, Empty, Field, Group, IconButton, Row, SectionTitle, Sheet } from '../../components/ui';
 import {
-  cancelDownload, needsPassword, pauseDownload, percentOf, resumeDownload, unlockSharedDownload, useDownloadProgress, useReceivedBytes,
+  cancelDownload, needsPassword, pauseDownload, percentOf, resumeDownload, unlockSharedDownload, useDownloadProgress,
 } from '../../lib/downloads';
 import type { DownloadProgress } from '../../lib/download-progress';
 import { formatSize, formatTime } from '../../lib/format';
@@ -90,19 +90,33 @@ function Password({ job, onClose }: { job: DownloadJob; onClose: () => void }) {
   );
 }
 
+function ActiveDownloads({ jobs, onPassword }: { jobs: DownloadJob[]; onPassword: (job: DownloadJob) => void }) {
+  const progress = useDownloadProgress();
+  if (!jobs.length) return null;
+  return (
+    <Group title="In progress">
+      {jobs.map((job) => {
+        const metrics = progress[job.uri];
+        return <JobRow key={job.uri} job={job} bytes={metrics?.bytes ?? 0} progress={metrics} onPassword={() => onPassword(job)} />;
+      })}
+    </Group>
+  );
+}
+
 export default function DownloadsScreen() {
   const jobs = downloadJobsStore.use();
-  const received = useReceivedBytes();
-  const progress = useDownloadProgress();
   const downloads = r2DownloadsStore.use();
   // Re-read the storage line when the choice changes.
-  const { downloadsButton } = prefsStore.use();
+  const downloadsButton = prefsStore.useSelector((p) => p.downloadsButton);
+  const storageLocation = prefsStore.useSelector((p) => p.storageLocation);
   const columns = useColumns('downloads');
   const [locked, setLocked] = useState<DownloadJob | null>(null);
   const colors = useColors();
 
   const location = chosenLocation();
   const missing = location === 'sd' && !sdCard();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const free = useMemo(() => (missing ? 0 : freeSpace(location)), [location, missing, downloads.length, storageLocation]);
 
   const forget = (download: R2Download) =>
     Alert.alert('Delete download?', download.name, [
@@ -142,16 +156,10 @@ export default function DownloadsScreen() {
       />
       <Group>
         <Row chevron icon="save" iconColor="#8E8E93" title={`Saving to ${locationName(location)}`}
-          subtitle={missing ? 'SD card not found' : `${formatSize(freeSpace(location))} free`}
+          subtitle={missing ? 'SD card not found' : `${formatSize(free)} free`}
           onPress={() => router.push({ pathname: '/settings/[section]', params: { section: 'network' } })} />
       </Group>
-      {jobs.length > 0 && (
-        <Group title="In progress">
-          {jobs.map((job) => (
-            <JobRow key={job.uri} job={job} bytes={received[job.uri] ?? 0} progress={progress[job.uri]} onPassword={() => setLocked(job)} />
-          ))}
-        </Group>
-      )}
+      <ActiveDownloads jobs={jobs} onPassword={setLocked} />
       {downloads.length > 0 && (columns > 1 ? (
         <>
           <SectionTitle>Downloaded</SectionTitle>

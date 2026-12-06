@@ -1,15 +1,21 @@
-import { useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { PixelRatio, StyleSheet, View } from 'react-native';
 import {
   GestureDetector, useCompetingGestures, useExclusiveGestures, useLongPressGesture, usePanGesture,
   usePinchGesture, useSimultaneousGestures, useTapGesture,
 } from 'react-native-gesture-handler';
+import type { SharedValue } from 'react-native-reanimated';
 
 import { clamp } from '../lib/format';
 import type { Prefs } from '../lib/store';
 import { readBrightness, readVolume, writeBrightness, writeVolume } from './system';
 
-export type Zoom = { scale: number; x: number; y: number };
+export type ZoomValues = {
+  scale: SharedValue<number>;
+  x: SharedValue<number>;
+  y: SharedValue<number>;
+};
+
 export type Feedback =
   | { kind: 'seek'; time: number; delta: number }
   | { kind: 'volume' | 'brightness'; value: number }
@@ -19,13 +25,13 @@ export type Feedback =
 type Props = {
   prefs: Prefs;
   locked: boolean;
-  zoom: Zoom;
-  setZoom: (zoom: Zoom) => void;
+  zoom: ZoomValues;
   getTime: () => number;
   getDuration: () => number;
   isPlaying: () => boolean;
-  seek: (time: number) => void;
-  setScrubbing: (on: boolean) => void;
+  beginScrub: () => void;
+  scrubSeek: (time: number) => void;
+  endScrub: (time: number) => void;
   skip: (seconds: number) => void;
   togglePlay: () => void;
   toggleControls: () => void;
@@ -44,26 +50,31 @@ type Drag = {
   startX: number;
   startY: number;
   base: number;
+  lastTime: number;
   ready: boolean;
 };
 
-export function GestureLayer(props: Props) {
+export const GestureLayer = memo(function GestureLayer(props: Props) {
   const { prefs, locked } = props;
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
   const size = useRef({ width: 1, height: 1 });
-  const drag = useRef<Drag>({ mode: 'ignored', startX: 0, startY: 0, base: 0, ready: false });
+  const drag = useRef<Drag>({ mode: 'ignored', startX: 0, startY: 0, base: 0, lastTime: 0, ready: false });
   const pinchStart = useRef(1);
   const doubleSeek = useRef({ total: 0, at: 0 });
   const dragId = useRef(0);
+  const boosting = useRef(false);
 
   const endDrag = () => {
-    const { mode } = drag.current;
+    const { mode, lastTime } = drag.current;
     dragId.current++;
     drag.current.mode = 'ignored';
-    if (mode === 'seek') props.setScrubbing(false);
-    if (mode === 'seek' || mode === 'volume' || mode === 'brightness') props.show(null, 600);
+    if (mode === 'seek') propsRef.current.endScrub(lastTime);
+    if (mode === 'seek' || mode === 'volume' || mode === 'brightness') propsRef.current.show(null, 600);
   };
 
-  const pan = usePanGesture({
+  const panConfig = useMemo<Parameters<typeof usePanGesture>[0]>(() => ({
     runOnJS: true,
     enabled: !locked,
     minDistance: 12,
@@ -74,16 +85,25 @@ export function GestureLayer(props: Props) {
       const y = e.y - e.translationY;
       const atEdge = x < EDGE || x > width - EDGE || y < EDGE || y > height - EDGE;
       dragId.current++;
-      drag.current = { mode: atEdge ? 'ignored' : 'undecided', startX: e.translationX, startY: e.translationY, base: 0, ready: false };
+      drag.current = {
+        mode: atEdge ? 'ignored' : 'undecided',
+        startX: e.translationX,
+        startY: e.translationY,
+        base: 0,
+        lastTime: 0,
+        ready: false,
+      };
     },
     onUpdate: (e) => {
+      const p = propsRef.current;
       const d = drag.current;
       if (e.numberOfPointers > 1) {
         // A second finger ends any one-finger swipe cleanly.
         if (d.mode !== 'move') endDrag();
-        if (prefs.panGesture && props.zoom.scale > 1) {
+        if (p.prefs.panGesture && p.zoom.scale.value > 1) {
           d.mode = 'move';
-          props.setZoom({ ...props.zoom, x: props.zoom.x + e.changeX, y: props.zoom.y + e.changeY });
+          p.zoom.x.value += e.changeX;
+          p.zoom.y.value += e.changeY;
         }
         return;
       }
@@ -95,18 +115,19 @@ export function GestureLayer(props: Props) {
         const horizontal = Math.abs(e.translationX) > Math.abs(e.translationY);
         const left = e.x < size.current.width / 2;
         if (horizontal) {
-          if (!prefs.seekGesture || props.getDuration() <= 0) return void (d.mode = 'ignored');
+          if (!p.prefs.seekGesture || p.getDuration() <= 0) return void (d.mode = 'ignored');
           d.mode = 'seek';
-          d.base = props.getTime();
+          d.base = p.getTime();
+          d.lastTime = d.base;
           d.ready = true;
-          props.setScrubbing(true);
+          p.beginScrub();
         } else {
           const mode = left ? 'brightness' : 'volume';
-          if (!(left ? prefs.brightnessGesture : prefs.volumeGesture)) return void (d.mode = 'ignored');
+          if (!(left ? p.prefs.brightnessGesture : p.prefs.volumeGesture)) return void (d.mode = 'ignored');
           d.mode = mode;
           // Reading the current level is async; ignore movement until it arrives.
           const id = dragId.current;
-          const current = left ? readBrightness() : readVolume().then((v) => v ?? props.getPlayerVolume());
+          const current = left ? readBrightness() : readVolume().then((v) => v ?? p.getPlayerVolume());
           current.then((value) => {
             if (dragId.current !== id) return;
             d.base = value;
@@ -120,80 +141,100 @@ export function GestureLayer(props: Props) {
 
       const ratio = PixelRatio.get();
       if (d.mode === 'seek') {
-        const duration = props.getDuration();
-        const time = clamp(d.base + (e.translationX - d.startX) * ratio * prefs.seekSensitivity * 0.1, 0, duration);
-        props.seek(time);
-        props.show({ kind: 'seek', time, delta: time - d.base });
+        const duration = p.getDuration();
+        const time = clamp(d.base + (e.translationX - d.startX) * ratio * p.prefs.seekSensitivity * 0.1, 0, duration);
+        d.lastTime = time;
+        p.scrubSeek(time);
+        p.show({ kind: 'seek', time, delta: time - d.base });
         return;
       }
-      const sensitivity = d.mode === 'volume' ? prefs.volumeSensitivity : prefs.brightnessSensitivity;
+      const sensitivity = d.mode === 'volume' ? p.prefs.volumeSensitivity : p.prefs.brightnessSensitivity;
       const value = clamp(d.base + ((d.startY - e.translationY) * ratio * sensitivity) / 1000, 0, 1);
       if (d.mode === 'volume') {
-        if (!writeVolume(value)) props.setPlayerVolume(value);
+        if (!writeVolume(value)) p.setPlayerVolume(value);
       } else {
         writeBrightness(value);
-        props.onBrightness(value);
+        p.onBrightness(value);
       }
-      props.show({ kind: d.mode as 'volume' | 'brightness', value });
+      p.show({ kind: d.mode as 'volume' | 'brightness', value });
     },
     onFinalize: endDrag,
-  });
+  }), [!locked]);
 
-  const pinch = usePinchGesture({
+  const zoomEnabled = !locked && prefs.zoomGesture;
+  const pinchConfig = useMemo<Parameters<typeof usePinchGesture>[0]>(() => ({
     runOnJS: true,
-    enabled: !locked && prefs.zoomGesture,
+    enabled: zoomEnabled,
     onActivate: () => {
-      pinchStart.current = props.zoom.scale;
+      pinchStart.current = propsRef.current.zoom.scale.value;
     },
     onUpdate: (e) => {
+      const p = propsRef.current;
       const scale = clamp(pinchStart.current * e.scale, 0.25, 4);
       endDrag();
-      props.setZoom(scale <= 1 ? { scale, x: 0, y: 0 } : { ...props.zoom, scale });
-      props.show({ kind: 'text', text: `${Math.round(scale * 100)}%` }, 800);
+      p.zoom.scale.value = scale;
+      if (scale <= 1) {
+        p.zoom.x.value = 0;
+        p.zoom.y.value = 0;
+      }
+      p.show({ kind: 'text', text: `${Math.round(scale * 100)}%` }, 800);
     },
-  });
+  }), [zoomEnabled]);
 
-  const singleTap = useTapGesture({ runOnJS: true, onActivate: () => props.toggleControls() });
+  const singleTapConfig = useMemo<Parameters<typeof useTapGesture>[0]>(() => ({
+    runOnJS: true,
+    onActivate: () => propsRef.current.toggleControls(),
+  }), []);
 
-  const doubleTap = useTapGesture({
+  const doubleTapEnabled = !locked && prefs.doubleTap !== 'none';
+  const doubleTapConfig = useMemo<Parameters<typeof useTapGesture>[0]>(() => ({
     runOnJS: true,
     numberOfTaps: 2,
-    enabled: !locked && prefs.doubleTap !== 'none',
+    enabled: doubleTapEnabled,
     onActivate: (e) => {
+      const p = propsRef.current;
       const position = e.x / size.current.width;
       let action: 'back' | 'forward' | 'toggle' = 'toggle';
-      if (prefs.doubleTap === 'seek') action = position < 0.5 ? 'back' : 'forward';
-      if (prefs.doubleTap === 'both') action = position < 0.35 ? 'back' : position > 0.65 ? 'forward' : 'toggle';
-      if (action === 'toggle') return props.togglePlay();
+      if (p.prefs.doubleTap === 'seek') action = position < 0.5 ? 'back' : 'forward';
+      if (p.prefs.doubleTap === 'both') action = position < 0.35 ? 'back' : position > 0.65 ? 'forward' : 'toggle';
+      if (action === 'toggle') return p.togglePlay();
 
-      const step = action === 'back' ? -prefs.seekIncrement : prefs.seekIncrement;
+      const step = action === 'back' ? -p.prefs.seekIncrement : p.prefs.seekIncrement;
       const state = doubleSeek.current;
       const sameDirection = Date.now() - state.at < 750 && Math.sign(state.total) === Math.sign(step);
       doubleSeek.current = { total: (sameDirection ? state.total : 0) + step, at: Date.now() };
-      props.skip(step);
+      p.skip(step);
       const { total } = doubleSeek.current;
-      props.show({ kind: 'text', text: `${total > 0 ? '+' : ''}${total} s` }, 750);
+      p.show({ kind: 'text', text: `${total > 0 ? '+' : ''}${total} s` }, 750);
     },
-  });
+  }), [doubleTapEnabled]);
 
-  const boosting = useRef(false);
-  const longPress = useLongPressGesture({
+  const holdEnabled = !locked && prefs.holdToSpeed;
+  const longPressConfig = useMemo<Parameters<typeof useLongPressGesture>[0]>(() => ({
     runOnJS: true,
     minDuration: 500,
-    enabled: !locked && prefs.holdToSpeed,
+    enabled: holdEnabled,
     onActivate: () => {
-      if (!props.isPlaying()) return;
+      const p = propsRef.current;
+      if (!p.isPlaying()) return;
       boosting.current = true;
-      props.setBoost(prefs.longPressSpeed);
-      props.show({ kind: 'text', text: `${prefs.longPressSpeed}× speed` });
+      p.setBoost(p.prefs.longPressSpeed);
+      p.show({ kind: 'text', text: `${p.prefs.longPressSpeed}× speed` });
     },
     onFinalize: () => {
       if (!boosting.current) return;
       boosting.current = false;
-      props.setBoost(null);
-      props.show(null);
+      const p = propsRef.current;
+      p.setBoost(null);
+      p.show(null);
     },
-  });
+  }), [holdEnabled]);
+
+  const pan = usePanGesture(panConfig);
+  const pinch = usePinchGesture(pinchConfig);
+  const singleTap = useTapGesture(singleTapConfig);
+  const doubleTap = useTapGesture(doubleTapConfig);
+  const longPress = useLongPressGesture(longPressConfig);
 
   const taps = useExclusiveGestures(doubleTap, singleTap);
   const single = useCompetingGestures(pan, longPress, taps);
@@ -204,4 +245,4 @@ export function GestureLayer(props: Props) {
       <View style={StyleSheet.absoluteFill} collapsable={false} onLayout={(e) => (size.current = e.nativeEvent.layout)} />
     </GestureDetector>
   );
-}
+});

@@ -12,6 +12,8 @@ type Props = {
   onMedia?: boolean;
   /** Content to blur behind this surface. Without it the glass is tinted only. */
   blurTarget?: RefObject<ComponentRef<typeof View> | null>;
+  /** Remounts only the BlurView when switching blur targets. */
+  blurKey?: string;
   /** Darkness of a surface over video, 0 to 1. The rim and sheen fade with it. */
   backdrop?: number;
 };
@@ -20,7 +22,7 @@ type Props = {
  * A "liquid glass" surface: translucent tint, a light sheen and a bright rim.
  * With the setting off it is a plain solid surface.
  */
-export function Glass({ children, style, onMedia, blurTarget, backdrop }: Props) {
+export function Glass({ children, style, onMedia, blurTarget, blurKey, backdrop }: Props) {
   const colors = useColors();
   const liquidGlass = prefsStore.useSelector((p) => p.liquidGlass);
   const dark = onMedia || colors.dark;
@@ -46,6 +48,7 @@ export function Glass({ children, style, onMedia, blurTarget, backdrop }: Props)
       ]}>
       {blurTarget && (
         <BlurView
+          key={blurKey}
           blurTarget={blurTarget}
           // Real-time blur is only cheap from Android 12; older phones get the tint alone.
           blurMethod="dimezisBlurViewSdk31Plus"

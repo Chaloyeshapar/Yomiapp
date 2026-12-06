@@ -385,9 +385,11 @@ export function tidyDownloads() {
     if (playbackStore.get()[download.uri]) renameItem(download.uri, r2Uri(download.storageId, download.key), download.name);
   }
   // Nothing restarts by itself: that would use data without being asked.
-  downloadJobsStore.set((list) =>
-    list.map((job) => (job.status === 'active' || job.status === 'queued' ? { ...job, status: 'paused' as const } : job)),
-  );
+  if (downloadJobsStore.get().some((job) => job.status === 'active' || job.status === 'queued')) {
+    downloadJobsStore.set((list) =>
+      list.map((job) => (job.status === 'active' || job.status === 'queued' ? { ...job, status: 'paused' as const } : job)),
+    );
+  }
   for (const job of downloadJobsStore.get()) {
     try {
       const part = new File(job.fileUri);

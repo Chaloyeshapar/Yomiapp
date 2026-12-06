@@ -1,9 +1,23 @@
+import { memo, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import type { Prefs } from '../lib/store';
+import { activeText, type Cue } from '../lib/subtitles';
+import type { TimeChannel } from './Controls';
 
-export function SubtitleOverlay({ text, prefs, raised }: { text: string; prefs: Prefs; raised: boolean }) {
+type Props = {
+  active: boolean;
+  cues: Cue[];
+  delay: number;
+  timeChannel: TimeChannel;
+  prefs: Prefs;
+  raised: boolean;
+};
+
+function ActiveSubtitleOverlay({ cues, delay, timeChannel, prefs, raised }: Omit<Props, 'active'>) {
   const { height } = useWindowDimensions();
+  const time = useSyncExternalStore(timeChannel.subscribe, timeChannel.get);
+  const text = activeText(cues, time - delay);
   if (!text) return null;
   return (
     <View pointerEvents="none" style={[styles.root, { bottom: (raised ? 120 : 28) + prefs.subtitleOffset * height }]}>
@@ -18,6 +32,11 @@ export function SubtitleOverlay({ text, prefs, raised }: { text: string; prefs: 
     </View>
   );
 }
+
+export const SubtitleOverlay = memo(function SubtitleOverlay({ active, cues, delay, timeChannel, prefs, raised }: Props) {
+  if (!active || !cues.length) return null;
+  return <ActiveSubtitleOverlay cues={cues} delay={delay} timeChannel={timeChannel} prefs={prefs} raised={raised} />;
+});
 
 const styles = StyleSheet.create({
   root: { position: 'absolute', left: 24, right: 24, alignItems: 'center' },

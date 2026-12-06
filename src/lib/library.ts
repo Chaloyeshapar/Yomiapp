@@ -62,18 +62,41 @@ async function scan(onProgress: (videos: Video[]) => void): Promise<Video[]> {
       page.assets.forEach((a) => albums.set(a.id, album.title));
     }
   }
-  let videos: Video[] = [];
+  const videos: Video[] = [];
   await readPages(
     (first, after) => MediaLibrary.getAssetsAsync({ mediaType: 'video', first, after }),
     (assets) => {
-      videos = videos.concat(assets.map((a) => toVideo(a, albums)));
+      for (const a of assets) videos.push(toVideo(a, albums));
       onProgress(videos);
     },
   );
   return videos;
 }
 
+function sameVideos(a: Video[], b: Video[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.id !== y.id ||
+      x.uri !== y.uri ||
+      x.title !== y.title ||
+      x.folder !== y.folder ||
+      x.duration !== y.duration ||
+      x.width !== y.width ||
+      x.height !== y.height ||
+      x.modified !== y.modified
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const AUTO_REFRESH_COOLDOWN_MS = 30_000;
 let loading: Promise<void> | null = null;
+let lastScannedAt = 0;
 
 export function refreshLibrary(ask = false): Promise<void> {
   loading ??= (async () => {
@@ -86,13 +109,32 @@ export function refreshLibrary(ask = false): Promise<void> {
         return;
       }
       update({ limited: permission.accessPrivileges === 'limited' });
-      sizes.clear();
       // The first scan shows videos as they are found; later ones swap the list once done.
       const first = !state.videos.length;
+      let lastProgressAt = 0;
       const videos = await scan((found) => {
-        if (first && found.length) update({ status: 'ready', videos: found });
+        if (!first || !found.length) return;
+        const now = Date.now();
+        if (lastProgressAt === 0 || now - lastProgressAt >= 400) {
+          lastProgressAt = now;
+          update({ status: 'ready', videos: found.slice() });
+        }
       });
-      update({ status: 'ready', error: '', videos });
+      lastScannedAt = Date.now();
+      const unchanged = state.status === 'ready' && !state.error && sameVideos(state.videos, videos);
+      if (!unchanged) {
+        // Only drop cached sizes for videos that were removed or modified.
+        const prevModified = new Map(state.videos.map((v) => [v.uri, v.modified]));
+        const nextUris = new Set(videos.map((v) => v.uri));
+        for (const uri of sizes.keys()) {
+          if (!nextUris.has(uri)) sizes.delete(uri);
+        }
+        for (const v of videos) {
+          const prev = prevModified.get(v.uri);
+          if (prev !== undefined && prev !== v.modified) sizes.delete(v.uri);
+        }
+        update({ status: 'ready', error: '', videos });
+      }
     } catch (error) {
       console.warn('Could not scan videos', error);
       const message = error instanceof Error ? error.message : String(error);
@@ -128,10 +170,11 @@ const subscribe = (listener: () => void) => {
 export function useLibrary() {
   const current = useSyncExternalStore(subscribe, () => state);
   const excluded = prefsStore.useSelector((p) => p.excludedFolders);
-  const videos = useMemo(
-    () => current.videos.filter((v) => !excluded.includes(v.folder)),
-    [current.videos, excluded],
-  );
+  const videos = useMemo(() => {
+    if (!excluded.length) return current.videos;
+    const blocked = new Set(excluded);
+    return current.videos.filter((v) => !blocked.has(v.folder));
+  }, [current.videos, excluded]);
   return { ...current, videos, allVideos: current.videos };
 }
 
@@ -139,7 +182,11 @@ export function useLibrary() {
 export function useLibrarySync() {
   useEffect(() => {
     refreshLibrary(true);
-    const app = AppState.addEventListener('change', (s) => s === 'active' && refreshLibrary());
+    const app = AppState.addEventListener('change', (s) => {
+      if (s === 'active' && (state.status !== 'ready' || Date.now() - lastScannedAt > AUTO_REFRESH_COOLDOWN_MS)) {
+        void refreshLibrary();
+      }
+    });
     return () => app.remove();
   }, []);
 }
@@ -163,27 +210,40 @@ type SortPrefs = Pick<Prefs, 'sortBy' | 'ascending'>;
 
 export function sortVideos(videos: Video[], { sortBy, ascending }: SortPrefs): Video[] {
   const byTitle = (a: Video, b: Video) => naturalCompare(a.title, b.title);
-  const compare: Record<SortPrefs['sortBy'], (a: Video, b: Video) => number> = {
+  const dir = ascending ? 1 : -1;
+  if (sortBy === 'size') {
+    const sizeMap = new Map<string, number>();
+    for (const v of videos) sizeMap.set(v.uri, fileSize(v.uri));
+    return [...videos].sort((a, b) => dir * ((sizeMap.get(a.uri)! - sizeMap.get(b.uri)!) || byTitle(a, b)));
+  }
+  const compare: Record<Exclude<SortPrefs['sortBy'], 'size'>, (a: Video, b: Video) => number> = {
     title: byTitle,
     duration: (a, b) => a.duration - b.duration || byTitle(a, b),
     path: (a, b) => naturalCompare(a.uri, b.uri),
-    size: (a, b) => fileSize(a.uri) - fileSize(b.uri) || byTitle(a, b),
     date: (a, b) => a.modified - b.modified || byTitle(a, b),
   };
-  return [...videos].sort((a, b) => (ascending ? 1 : -1) * compare[sortBy](a, b));
+  return [...videos].sort((a, b) => dir * compare[sortBy](a, b));
 }
 
 export function sortFolders(folders: Folder[], { sortBy, ascending }: SortPrefs): Folder[] {
   const byName = (a: Folder, b: Folder) => naturalCompare(a.name, b.name);
-  const total = (f: Folder) => f.videos.reduce((sum, v) => sum + fileSize(v.uri), 0);
-  const compare: Record<SortPrefs['sortBy'], (a: Folder, b: Folder) => number> = {
+  const dir = ascending ? 1 : -1;
+  if (sortBy === 'size') {
+    const sizeMap = new Map<Folder, number>();
+    for (const f of folders) {
+      let sum = 0;
+      for (const v of f.videos) sum += fileSize(v.uri);
+      sizeMap.set(f, sum);
+    }
+    return [...folders].sort((a, b) => dir * ((sizeMap.get(a)! - sizeMap.get(b)!) || byName(a, b)));
+  }
+  const compare: Record<Exclude<SortPrefs['sortBy'], 'size'>, (a: Folder, b: Folder) => number> = {
     title: byName,
     duration: (a, b) => a.duration - b.duration || byName(a, b),
     path: (a, b) => naturalCompare(a.path, b.path),
-    size: (a, b) => total(a) - total(b) || byName(a, b),
     date: (a, b) => a.modified - b.modified || byName(a, b),
   };
-  return [...folders].sort((a, b) => (ascending ? 1 : -1) * compare[sortBy](a, b));
+  return [...folders].sort((a, b) => dir * compare[sortBy](a, b));
 }
 
 /**
@@ -191,27 +251,54 @@ export function sortFolders(folders: Folder[], { sortBy, ascending }: SortPrefs)
  * the videos directly inside it. Chains with a single child are collapsed.
  */
 export function treeLevel(videos: Video[], path: string) {
-  const inside = videos.filter((v) => v.folder === path || v.folder.startsWith(`${path}/`));
-  const direct = inside.filter((v) => v.folder === path);
+  const prefix = `${path}/`;
+  const direct: Video[] = [];
   const children = new Map<string, Video[]>();
-  for (const v of inside) {
-    if (v.folder === path) continue;
-    const child = `${path}/${v.folder.slice(path.length + 1).split('/')[0]}`;
-    children.set(child, [...(children.get(child) ?? []), v]);
+  for (const v of videos) {
+    if (v.folder === path) {
+      direct.push(v);
+      continue;
+    }
+    if (!v.folder.startsWith(prefix)) continue;
+    const slash = v.folder.indexOf('/', prefix.length);
+    const child = slash < 0 ? v.folder : v.folder.slice(0, slash);
+    let bucket = children.get(child);
+    if (!bucket) {
+      bucket = [];
+      children.set(child, bucket);
+    }
+    bucket.push(v);
   }
   const folders: Folder[] = [...children].map(([childPath, list]) => {
     let deepest = childPath;
     while (!list.some((v) => v.folder === deepest)) {
-      const next = new Set(list.map((v) => v.folder.slice(deepest.length + 1).split('/')[0]));
-      if (next.size !== 1) break;
-      deepest = `${deepest}/${[...next][0]}`;
+      const prefixLen = deepest.length + 1;
+      let single: string | null = null;
+      let multiple = false;
+      for (const v of list) {
+        const nextSlash = v.folder.indexOf('/', prefixLen);
+        const seg = nextSlash < 0 ? v.folder.slice(prefixLen) : v.folder.slice(prefixLen, nextSlash);
+        if (single === null) single = seg;
+        else if (single !== seg) {
+          multiple = true;
+          break;
+        }
+      }
+      if (multiple || single === null) break;
+      deepest = `${deepest}/${single}`;
+    }
+    let duration = 0;
+    let modified = 0;
+    for (const v of list) {
+      duration += v.duration;
+      if (v.modified > modified) modified = v.modified;
     }
     return {
       path: deepest,
       name: deepest.split('/').pop() || deepest,
       videos: list,
-      duration: list.reduce((s, v) => s + v.duration, 0),
-      modified: list.reduce((m, v) => Math.max(m, v.modified), 0),
+      duration,
+      modified,
     };
   });
   return { folders, videos: direct };

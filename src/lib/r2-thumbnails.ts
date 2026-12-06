@@ -25,7 +25,8 @@ const DECODE_TIMEOUT_MS = 12_000;
 const MAX_TRIES = 3;
 const RETRY_COOLDOWN_MS = 90_000;
 
-const memory = new Map<string, string>();
+const memory = new Map<string, string | null>();
+const hashes = new Map<string, string>();
 const waiting = new Map<string, Set<(value: string | null) => void>>();
 type Job = { id: string; storageId: string; object: R2ListedObject; isPoster: boolean };
 const networkQueue: Job[] = [];
@@ -46,7 +47,14 @@ const subscribeRetry = (listener: () => void) => {
 const getRetryVersion = () => retryVersion;
 
 const folder = () => new Directory(Paths.cache, 'r2-thumbnails');
-const fileName = (id: string) => sha256Hex(id).slice(0, 32);
+function fileName(id: string): string {
+  let hash = hashes.get(id);
+  if (!hash) {
+    hash = sha256Hex(id).slice(0, 32);
+    hashes.set(id, hash);
+  }
+  return hash;
+}
 const fileFor = (id: string) => new File(folder(), `${fileName(id)}.jpg`);
 // Marks a video with no readable frame within the data limit, so it is not downloaded
 // again. A different limit gives those videos another chance.
@@ -66,7 +74,10 @@ function saved(id: string): string | null | undefined {
       memory.set(id, file.uri);
       return file.uri;
     }
-    if (markerFor(id).exists) return null;
+    if (markerFor(id).exists) {
+      memory.set(id, null);
+      return null;
+    }
   } catch {
     // Treat as not saved.
   }

@@ -1,6 +1,6 @@
 /** List or grid view, chosen per screen. */
 import { Image } from 'expo-image';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { gridColumns, layoutOf, setLayout, type LayoutArea } from '../lib/layout';
@@ -10,14 +10,14 @@ import { Icon, IconButton, type IconName } from './ui';
 
 /** 1 in list view, otherwise as many cards as the screen has room for. */
 export function useColumns(area: LayoutArea) {
-  const prefs = prefsStore.use();
+  const layout = prefsStore.useSelector((p) => layoutOf(p, area));
   const { width } = useWindowDimensions();
-  return gridColumns(layoutOf(prefs, area), width);
+  return gridColumns(layout, width);
 }
 
 /** The header button that switches the current screen. */
 export function LayoutButton({ area, size }: { area: LayoutArea; size?: number }) {
-  const grid = layoutOf(prefsStore.use(), area) === 'grid';
+  const grid = prefsStore.useSelector((p) => layoutOf(p, area) === 'grid');
   return (
     <IconButton
       size={size}
@@ -33,7 +33,7 @@ export function Cards({ children, flush }: { children: ReactNode; flush?: boolea
   return <View style={[styles.cards, flush && { paddingHorizontal: 0 }]}>{children}</View>;
 }
 
-export function Card({ columns, icon, iconColor, uri, thumb, title, subtitle, actions, onPress, onLongPress }: {
+export const Card = memo(function Card({ columns, icon, iconColor, uri, thumb, title, subtitle, actions, onPress, onLongPress }: {
   columns: number; title: string; subtitle?: string; icon?: IconName; iconColor?: string;
   /** A video on this phone, whose frame can be shown for free. */
   uri?: string;
@@ -49,7 +49,7 @@ export function Card({ columns, icon, iconColor, uri, thumb, title, subtitle, ac
             <Icon name={icon ?? 'film'} size={36} color={iconColor ?? colors.muted} />
             {/* Glide on Android renders a frame straight from the video file. */}
             {Platform.OS === 'android' && uri && /^(file|content):/.test(uri) && (
-              <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={uri} />
+              <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={uri} decodeFormat="rgb" cachePolicy="memory-disk" />
             )}
           </View>
         )}
@@ -59,7 +59,7 @@ export function Card({ columns, icon, iconColor, uri, thumb, title, subtitle, ac
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   cards: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 6 },

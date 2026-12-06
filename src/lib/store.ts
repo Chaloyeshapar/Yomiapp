@@ -103,7 +103,9 @@ function createStore<T>(key: string, initial: T) {
   };
   const get = () => value;
   const set = (next: T | ((current: T) => T)) => {
-    value = typeof next === 'function' ? (next as (current: T) => T)(value) : next;
+    const resolved = typeof next === 'function' ? (next as (current: T) => T)(value) : next;
+    if (Object.is(resolved, value)) return;
+    value = resolved;
     emit();
     persistSoon();
   };
