@@ -28,7 +28,7 @@ export default function R2StorageScreen() {
   const jobs = downloadJobsStore.use();
   const received = useReceivedBytes();
   const columns = useColumns('r2');
-  const { r2Thumbnails } = prefsStore.use();
+  const r2Thumbnails = prefsStore.useSelector((p) => p.r2Thumbnails);
   const [objects, setObjects] = useState<R2ListedObject[]>([]);
   const [usage, setUsage] = useState<{ usedBytes: number; fileCount: number } | null>(null);
   const [loading, setLoading] = useState(true);

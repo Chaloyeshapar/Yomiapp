@@ -13,13 +13,13 @@ const sizeLabel = (bytes: number) => bytes === 0 ? '0 B' : formatSize(bytes);
 
 /** A compact, app-wide download status notice. Tap it to open the full queue. */
 export function DownloadNotice() {
-  const jobs = downloadJobsStore.use();
+  const job = downloadJobsStore.useSelector((jobs) => jobs.find((item) => item.status === 'active') ?? jobs.find((item) => item.status === 'queued'));
+  const queued = downloadJobsStore.useSelector((jobs) => jobs.filter((item) => item.status === 'active' || item.status === 'queued').length);
   const progress = useDownloadProgress();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
   const colors = useColors();
 
-  const job = jobs.find((item) => item.status === 'active') ?? jobs.find((item) => item.status === 'queued');
   if (!job || segments.includes('player') || segments.includes('downloads')) return null;
 
   const metrics = progress[job.uri];
@@ -29,7 +29,6 @@ export function DownloadNotice() {
   const active = job.status === 'active';
   const speed = metrics?.bytesPerSecond ?? 0;
   const eta = metrics?.secondsRemaining;
-  const queued = jobs.filter((item) => item.status === 'active' || item.status === 'queued').length;
   const tabRoute = segments.includes('(tabs)');
 
   return (

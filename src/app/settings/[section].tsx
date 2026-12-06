@@ -19,7 +19,7 @@ import { useColors } from '../../theme';
 
 function SliderRow({ setting }: { setting: Extract<Setting, { type: 'slider' }> }) {
   const colors = useColors();
-  const stored = prefsStore.use()[setting.key];
+  const stored = prefsStore.useSelector((p) => p[setting.key]);
   const [draft, setDraft] = useState<number | null>(null);
   const value = Math.round((draft ?? stored) * 100) / 100;
   return (
