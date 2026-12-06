@@ -1,7 +1,7 @@
 import { useEventListener } from 'expo';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { NavigationBar } from 'expo-navigation-bar';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
@@ -20,7 +20,7 @@ import { activeText, parseSubtitles, type Cue } from '../lib/subtitles';
 import type { ContentScale, LoopMode, PlaybackState, PlayItem } from '../lib/types';
 import { Controls, UnlockButton, type Panel } from './Controls';
 import { GestureLayer, type Feedback, type Zoom } from './gestures';
-import { neighbour, playOrder } from './queue-order';
+import { finishedForReal, neighbour, playOrder } from './queue-order';
 import { Option, SidePanel } from './SidePanel';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { releaseBrightness, readBrightness, showSystemVolumeUI, writeBrightness } from './system';
@@ -50,6 +50,9 @@ export function PlayerScreen() {
     p.keepScreenOnWhilePlaying = true;
   });
   const view = useRef<VideoView>(null);
+  const focused = useRef(true);
+  const isFocused = useIsFocused();
+  useEffect(() => { focused.current = isFocused; }, [isFocused]);
 
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -257,6 +260,8 @@ export function PlayerScreen() {
   useEventListener(player, 'availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setSubtitleTracks(availableSubtitleTracks));
   useEventListener(player, 'playToEnd', () => {
     if (player.loop) return;
+    // Only a real finish of the video on screen may move the queue on.
+    if (!finishedForReal({ loaded: !!loaded.current && loaded.current === pending.current, focused: focused.current, ...progress.current })) return;
     progress.current.position = progress.current.duration;
     persist();
     // A finished video stays finished: nothing more to save for it.

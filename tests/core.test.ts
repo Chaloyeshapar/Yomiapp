@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { formatTime, naturalCompare, titleFromUri } from '../src/lib/format';
 import { activeText, parseSubtitles } from '../src/lib/subtitles';
 import { authHeaders, parsePropfind } from '../src/lib/webdav';
-import { neighbour, playOrder } from '../src/player/queue-order';
+import { finishedForReal, neighbour, playOrder } from '../src/player/queue-order';
 
 test('formats time', () => {
   assert.equal(formatTime(5), '00:05');
@@ -72,4 +72,12 @@ test('uses stable audio track keys and readable labels', async () => {
   assert.equal(audioTrackName(tracks[2], 2), 'Japanese');
   assert.equal(audioTrackName(tracks[3], 3), 'Audio track 4');
   assert.equal(selectedAudioTrackKey(tracks, tracks[1]), audioTrackKey(tracks[1], 1));
+});
+
+test('a stale finish signal never moves the queue on', () => {
+  assert.equal(finishedForReal({ loaded: false, focused: true, position: 100, duration: 100 }), false);
+  assert.equal(finishedForReal({ loaded: true, focused: false, position: 100, duration: 100 }), false);
+  assert.equal(finishedForReal({ loaded: true, focused: true, position: 0, duration: 100 }), false);
+  assert.equal(finishedForReal({ loaded: true, focused: true, position: 0, duration: 0 }), false);
+  assert.equal(finishedForReal({ loaded: true, focused: true, position: 99.6, duration: 100 }), true);
 });
