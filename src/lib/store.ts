@@ -9,7 +9,6 @@ import type {
 export const defaultPrefs = {
   // Appearance
   theme: 'system' as 'system' | 'light' | 'dark',
-  amoled: false,
   liquidGlass: false,
   showPlaylists: false,
   folderColors: {} as Record<string, string>,

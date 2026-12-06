@@ -91,7 +91,7 @@ export default function VideosScreen() {
       <Tabs.Screen
         options={{
           title: 'Yomi',
-          headerLeft: () => <Image source={require('../../../assets/images/logo.png')} tintColor={colors.text} style={{ width: 30, height: 30, marginLeft: 16 }} />,
+          headerLeft: () => <Image source={require('../../../assets/images/logo.png')} style={{ width: 30, height: 30, marginLeft: 16, borderRadius: 7 }} />,
           headerRight: () => (
             <View style={{ flexDirection: 'row', paddingRight: 4 }}>
               <IconButton size={iconSize} icon={downloading ? 'arrow-down-circle' : 'download-outline'}

@@ -21,7 +21,8 @@
     "android": {
       "package": "com.chaloyeshapar.yomii",
       "adaptiveIcon": {
-        "backgroundColor": "#2B2F32",
+        "backgroundColor": "#FC8157",
+        "backgroundImage": "./assets/images/adaptive-background.png",
         "foregroundImage": "./assets/images/adaptive-foreground.png",
         "monochromeImage": "./assets/images/adaptive-monochrome.png"
       },
@@ -68,9 +69,10 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#2B2F32",
+          "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 120,
+          "dark": { "backgroundColor": "#000000", "image": "./assets/images/splash-icon.png" }
         }
       ],
       [

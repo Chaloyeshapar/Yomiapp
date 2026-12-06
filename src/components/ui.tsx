@@ -53,8 +53,8 @@ export function Row({ icon, iconColor, title, subtitle, right, onPress, onLongPr
       style={({ pressed }) => [styles.row, (selected || (pressed && !!onPress)) && { backgroundColor: colors.fill }]}>
       {left ??
         (icon ? (
-          <View style={[styles.iconTile, { backgroundColor: iconColor ?? colors.primary }]}>
-            <Icon name={icon} size={18} color="#fff" />
+          <View style={[styles.iconTile, { backgroundColor: colors.fill }]}>
+            <Icon name={icon} size={18} color={iconColor ?? colors.primary} />
           </View>
         ) : null)}
       <View style={{ flex: 1 }}>
@@ -100,7 +100,7 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
       accessibilityState={{ checked: value }}
       onPress={onChange}
       hitSlop={8}
-      style={[styles.track, { backgroundColor: value ? colors.success : colors.fill }]}>
+      style={[styles.track, { backgroundColor: value ? colors.primary : colors.fill }]}>
       <Animated.View style={[styles.knob, { transform: [{ translateX: position.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }] }]} />
     </Pressable>
   );

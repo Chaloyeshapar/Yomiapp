@@ -20,21 +20,20 @@ const languages: [string, string][] = [
 
 export const sections: Record<string, { title: string; summary: string; icon: IconName; color: string; settings: Setting[] }> = {
   appearance: {
-    title: 'Appearance', summary: 'Liquid glass, theme, tabs, downloads button', icon: 'color-palette', color: '#007AFF',
+    title: 'Appearance', summary: 'Liquid glass, theme, tabs, downloads button', icon: 'color-palette', color: '#FC8157',
     settings: [
       toggle('liquidGlass', 'Liquid glass', 'Translucent, blurred surfaces. Blur needs Android 12 or newer'),
       toggle('showPlaylists', 'Playlists tab', 'Show playlists in the tab bar'),
       choice('downloadsButton', 'Downloads tab', [['tab', 'Show Downloads in the bottom bar'], ['home', 'Hide tab (keep the top-right icon)']]),
       choice('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
-      toggle('amoled', 'High contrast dark theme', 'Pure black background'),
     ],
   },
   layout: {
-    title: 'List or grid view', summary: 'Choose for each screen', icon: 'grid', color: '#30B0C7',
+    title: 'List or grid view', summary: 'Choose for each screen', icon: 'grid', color: '#8CA9C6',
     settings: [],
   },
   library: {
-    title: 'Media library', summary: 'Last played, new videos, hidden folders', icon: 'film', color: '#AF52DE',
+    title: 'Media library', summary: 'Last played, new videos, hidden folders', icon: 'film', color: '#BC8C9C',
     settings: [
       toggle('markLastPlayed', 'Mark last played video'),
       toggle('historyPaused', 'Pause watch history'),
@@ -42,7 +41,7 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   player: {
-    title: 'Player', summary: 'Resume, autoplay, speed, orientation', icon: 'play-circle', color: '#FF3B30',
+    title: 'Player', summary: 'Resume, autoplay, speed, orientation', icon: 'play-circle', color: '#FB897B',
     settings: [
       toggle('resume', 'Resume where you left off'),
       toggle('autoplay', 'Autoplay next video'),
@@ -59,7 +58,7 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   buttons: {
-    title: 'Player buttons', summary: 'Size, opacity and which buttons show', icon: 'apps', color: '#5AC8FA',
+    title: 'Player buttons', summary: 'Size, opacity and which buttons show', icon: 'apps', color: '#8B9DC0',
     settings: [
       slider('controlSize', 'Button size', 0.8, 1.5, 0.05, '×'),
       slider('controlOpacity', 'Button opacity', 0.3, 1, 0.05),
@@ -67,7 +66,7 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   gestures: {
-    title: 'Gestures', summary: 'Swipe, double tap, zoom, long press', icon: 'hand-left', color: '#FF9F0A',
+    title: 'Gestures', summary: 'Swipe, double tap, zoom, long press', icon: 'hand-left', color: '#FE9B57',
     settings: [
       toggle('seekGesture', 'Swipe horizontally to seek'),
       slider('seekSensitivity', 'Seek sensitivity', 0.1, 1, 0.05),
@@ -84,11 +83,11 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   audio: {
-    title: 'Audio', summary: 'Preferred language', icon: 'musical-notes', color: '#FF2D55',
+    title: 'Audio', summary: 'Preferred language', icon: 'musical-notes', color: '#E4A0A8',
     settings: [choice('audioLanguage', 'Preferred audio language', languages)],
   },
   subtitles: {
-    title: 'Subtitles', summary: 'Language and style', icon: 'chatbox-ellipses', color: '#34C759',
+    title: 'Subtitles', summary: 'Language and style', icon: 'chatbox-ellipses', color: '#FC8157',
     settings: [
       choice('subtitleLanguage', 'Preferred subtitle language', languages),
       slider('subtitleSize', 'Text size (external files)', 12, 40, 1),
@@ -98,7 +97,7 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   network: {
-    title: 'Network & downloads', summary: 'Cloud storage and offline downloads', icon: 'cloud', color: '#007AFF',
+    title: 'Network & downloads', summary: 'Cloud storage and offline downloads', icon: 'cloud', color: '#FC8157',
     settings: [
       toggle('r2Thumbnails', 'Show R2 video thumbnails', 'Uses data for each new video on screen, once. Turn off to use none.'),
       slider('thumbnailMaxKB', 'Maximum data per thumbnail', 32, 2048, 1, ' KB'),
@@ -109,5 +108,5 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
     ],
   },
   general: { title: 'General', summary: 'Backup, restore and reset', icon: 'construct', color: '#8E8E93', settings: [] },
-  about: { title: 'About', summary: 'Version and credits', icon: 'information-circle', color: '#5856D6', settings: [] },
+  about: { title: 'About', summary: 'Version and credits', icon: 'information-circle', color: '#8B9DC0', settings: [] },
 };

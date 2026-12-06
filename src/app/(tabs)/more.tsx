@@ -16,7 +16,7 @@ export default function MoreScreen() {
     <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
       <Group>
         <Row chevron icon="folder-open-outline" title="Open file" subtitle="Pick a video with the system file picker" onPress={openFile} />
-        <Row chevron icon="time" iconColor="#FF9F0A" title="Watch history" onPress={() => router.push('/history')} />
+        <Row chevron icon="time" iconColor="#FE9B57" title="Watch history" onPress={() => router.push('/history')} />
         <Row chevron icon="settings-outline" iconColor="#8E8E93" title="Settings" onPress={() => router.push('/settings')} />
       </Group>
     </ScrollView>

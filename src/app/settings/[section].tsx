@@ -226,12 +226,12 @@ export default function SettingsSection() {
           />
           <Row
             icon="cloud-download"
-            iconColor="#34C759"
+            iconColor="#FC8157"
             title="Restore from backup"
             subtitle="Pick a backup file"
             onPress={chooseBackup}
           />
-          <Row icon="refresh" iconColor="#FF9F0A" title="Forget resume positions" onPress={() => { playbackStore.set({}); Alert.alert('Resume positions cleared'); }} />
+          <Row icon="refresh" iconColor="#FE9B57" title="Forget resume positions" onPress={() => { playbackStore.set({}); Alert.alert('Resume positions cleared'); }} />
           <Row icon="search" iconColor="#8E8E93" title="Clear search history" onPress={() => { searchStore.set([]); Alert.alert('Search history cleared'); }} />
           <Row icon="refresh-circle" iconColor="#FF3B30" title="Reset settings" onPress={reset} />
         </Group>
@@ -240,7 +240,7 @@ export default function SettingsSection() {
       {section === 'about' && (
         <Group>
           <Row title="Yomi" subtitle={`Version ${Constants.expoConfig?.version ?? ''}`} />
-          <Row chevron icon="heart" iconColor="#FF2D55" title="Made by WhyUmar" onPress={() => Linking.openURL('https://github.com/whyumar')} />
+          <Row chevron icon="heart" iconColor="#E4A0A8" title="Made by WhyUmar" onPress={() => Linking.openURL('https://github.com/whyumar')} />
           <Row chevron icon="code-slash" iconColor="#8E8E93" title="Source code" subtitle="github.com/whyumar/yomi" onPress={() => Linking.openURL('https://github.com/Chaloyeshapar/Yomi')} />
           <Row icon="document-text" title="License" subtitle="GNU GPL v3.0" />
         </Group>

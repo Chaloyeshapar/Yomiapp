@@ -197,42 +197,42 @@ export default function NetworkScreen() {
           <SectionTitle>WebDAV servers</SectionTitle>
           <Cards>
             {connections.map((c) => (
-              <Card key={c.id} columns={columns} icon="server" iconColor="#5856D6" title={c.name} subtitle={c.url}
+              <Card key={c.id} columns={columns} icon="server" iconColor="#8B9DC0" title={c.name} subtitle={c.url}
                 onPress={() => router.push({ pathname: '/webdav/[id]', params: { id: c.id } })}
                 actions={<IconButton icon="trash-outline" label={`Remove ${c.name}`} onPress={() => forget(c.id, c.name)} />} />
             ))}
-            <Card columns={columns} icon="add" iconColor="#34C759" title="Add server" onPress={() => setDialog('server')} />
+            <Card columns={columns} icon="add" iconColor="#FC8157" title="Add server" onPress={() => setDialog('server')} />
           </Cards>
           <SectionTitle>Cloudflare R2 storage</SectionTitle>
           <Cards>
-            {shared && <Card columns={columns} icon="lock-closed" iconColor="#F38020" title="Shared storage" subtitle="Password needed" onPress={() => setDialog('unlock')} />}
+            {shared && <Card columns={columns} icon="lock-closed" iconColor="#FE9B57" title="Shared storage" subtitle="Password needed" onPress={() => setDialog('unlock')} />}
             {r2Connections.map((storage) => (
-              <Card key={storage.id} columns={columns} icon="cloud" iconColor="#F38020" title={storage.name} subtitle={storage.bucket}
+              <Card key={storage.id} columns={columns} icon="cloud" iconColor="#FE9B57" title={storage.name} subtitle={storage.bucket}
                 onPress={() => openR2(storage.id)}
                 actions={<IconButton icon="trash-outline" label={`Remove ${storage.name}`} onPress={() => forgetR2(storage.id, storage.name)} />} />
             ))}
-            <Card columns={columns} icon="add" iconColor="#34C759" title="Add R2 storage" onPress={() => setDialog('r2')} />
+            <Card columns={columns} icon="add" iconColor="#FC8157" title="Add R2 storage" onPress={() => setDialog('r2')} />
           </Cards>
         </>
       ) : (
         <>
           <Group title="WebDAV servers">
             {connections.map((c) => (
-              <Row key={c.id} icon="server" iconColor="#5856D6" title={c.name} subtitle={c.url}
+              <Row key={c.id} icon="server" iconColor="#8B9DC0" title={c.name} subtitle={c.url}
                 onPress={() => router.push({ pathname: '/webdav/[id]', params: { id: c.id } })}
                 right={<IconButton icon="trash-outline" label={`Remove ${c.name}`} onPress={() => forget(c.id, c.name)} />} />
             ))}
-            <Row icon="add" iconColor="#34C759" title="Add server" onPress={() => setDialog('server')} />
+            <Row icon="add" iconColor="#FC8157" title="Add server" onPress={() => setDialog('server')} />
           </Group>
           <Group title="Cloudflare R2 storage">
-            {shared && <Row icon="lock-closed" iconColor="#F38020" title="Shared storage" subtitle="Enter the password to use it" chevron onPress={() => setDialog('unlock')} />}
+            {shared && <Row icon="lock-closed" iconColor="#FE9B57" title="Shared storage" subtitle="Enter the password to use it" chevron onPress={() => setDialog('unlock')} />}
             {r2Connections.map((storage) => (
-              <Row key={storage.id} icon="cloud" iconColor="#F38020" title={storage.name}
+              <Row key={storage.id} icon="cloud" iconColor="#FE9B57" title={storage.name}
                 subtitle={`${storage.bucket} · Cloudflare R2`} chevron
                 onPress={() => openR2(storage.id)}
                 right={<IconButton icon="trash-outline" label={`Remove ${storage.name}`} onPress={() => forgetR2(storage.id, storage.name)} />} />
             ))}
-            <Row icon="add" iconColor="#34C759" title="Add R2 storage" onPress={() => setDialog('r2')} />
+            <Row icon="add" iconColor="#FC8157" title="Add R2 storage" onPress={() => setDialog('r2')} />
           </Group>
         </>
       )}
