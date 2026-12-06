@@ -26,7 +26,6 @@ export const sections: Record<string, { title: string; summary: string; icon: Ic
       toggle('showPlaylists', 'Playlists tab', 'Show playlists in the tab bar'),
       choice('downloadsButton', 'Downloads tab', [['tab', 'Show Downloads in the bottom bar'], ['home', 'Hide tab (keep the top-right icon)']]),
       choice('theme', 'Theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]),
-      toggle('introAnimation', 'Opening animation', 'Play the animated intro when Yomi starts. Tap it to skip'),
       toggle('amoled', 'High contrast dark theme', 'Pure black background'),
     ],
   },

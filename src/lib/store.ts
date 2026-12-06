@@ -11,8 +11,6 @@ export const defaultPrefs = {
   theme: 'system' as 'system' | 'light' | 'dark',
   amoled: false,
   liquidGlass: false,
-  /** The animated opening screen. */
-  introAnimation: true,
   showPlaylists: false,
   folderColors: {} as Record<string, string>,
   // Player buttons
