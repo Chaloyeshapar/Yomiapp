@@ -113,6 +113,16 @@ function pump() {
   if (next) void run(next);
 }
 
+/** Bytes really in the file. The reported count is used only if the file cannot be read. */
+function onDisk(part: File, reported: number): number {
+  try {
+    const size = part.exists ? part.size : 0;
+    return size > 0 ? size : reported;
+  } catch {
+    return reported;
+  }
+}
+
 async function run(job: DownloadJob) {
   const { uri } = job;
   let stopped = false;
@@ -149,9 +159,11 @@ async function run(job: DownloadJob) {
       const url = await linkFor(job);
       if (stopped) return;
       createEmpty(part.parentDirectory, nameOf(job.fileUri));
+      let reported = have;
       const options = {
         onProgress: ({ bytesWritten }: { bytesWritten: number }) => {
-          if (!stopped) setDownloadProgress(uri, bytesWritten, job.size);
+          reported = bytesWritten;
+          if (!stopped) setDownloadProgress(uri, onDisk(part, bytesWritten), job.size);
         },
       };
       // The resume point is simply how much of the file is already on disk.
@@ -159,7 +171,16 @@ async function run(job: DownloadJob) {
         ? DownloadTask.fromSavable({ url, fileUri: part.uri, isDirectory: false, resumeData: String(have) }, options)
         : File.createDownloadTask(url, part, options);
       cancelTask = () => task.cancel();
-      await Promise.race([have > 0 ? task.resumeAsync() : task.downloadAsync(), aborted]);
+      // Every second, re-read what is really on disk. The file never lies, and the tick lets a
+      // stalled connection show as stalled instead of freezing the last speed on screen.
+      const tick = setInterval(() => {
+        if (!stopped) setDownloadProgress(uri, onDisk(part, reported), job.size);
+      }, 1000);
+      try {
+        await Promise.race([have > 0 ? task.resumeAsync() : task.downloadAsync(), aborted]);
+      } finally {
+        clearInterval(tick);
+      }
       cancelTask = () => {};
     }
     if (stopped) return;

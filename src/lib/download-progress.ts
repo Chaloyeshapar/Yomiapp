@@ -9,7 +9,14 @@ export type DownloadProgress = {
   sampledBytes: number;
   /** Time of the last speed sample. */
   sampledAt: number;
+  /** When bytes last actually arrived. */
+  lastGrowthAt: number;
+  /** True when nothing has arrived for a few seconds, so no speed or time is claimed. */
+  stalled: boolean;
 };
+
+/** Seconds without new data before a download is called stalled. */
+export const STALL_SECONDS = 3;
 
 /**
  * Keeps a smoothed speed estimate without writing progress to persistent storage.
@@ -32,6 +39,8 @@ export function sampleDownloadProgress(
       secondsRemaining: null,
       sampledBytes: safeBytes,
       sampledAt: now,
+      lastGrowthAt: now,
+      stalled: false,
     };
   }
 
@@ -40,6 +49,8 @@ export function sampleDownloadProgress(
   let bytesPerSecond = previous.bytesPerSecond;
   let sampledBytes = previous.sampledBytes;
   let sampledAt = previous.sampledAt;
+  let lastGrowthAt = previous.lastGrowthAt;
+  if (safeBytes > previous.bytes) lastGrowthAt = now;
 
   // Waiting for a meaningful interval avoids noisy estimates from tiny native callbacks.
   if (elapsed >= 0.5 && delta > 0) {
@@ -51,6 +62,14 @@ export function sampleDownloadProgress(
     sampledAt = now;
   }
 
+  // Nothing arriving is real information: the speed falls, and after a few seconds it is zero.
+  if (delta === 0 && elapsed >= 1) {
+    bytesPerSecond *= 0.5;
+    sampledAt = now;
+  }
+  const stalled = (now - lastGrowthAt) / 1000 >= STALL_SECONDS && (total <= 0 || safeBytes < total);
+  if (stalled) bytesPerSecond = 0;
+
   const remaining = Math.max(0, total - safeBytes);
   return {
     bytes: safeBytes,
@@ -58,5 +77,7 @@ export function sampleDownloadProgress(
     secondsRemaining: bytesPerSecond > 0 && total > 0 ? Math.ceil(remaining / bytesPerSecond) : null,
     sampledBytes,
     sampledAt,
+    lastGrowthAt,
+    stalled,
   };
 }

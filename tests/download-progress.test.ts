@@ -47,3 +47,19 @@ test('clamps received bytes to the advertised file size', () => {
   assert.equal(progress.bytes, 1000);
   assert.equal(progress.secondsRemaining, null);
 });
+
+test('a connection that stops is shown as stalled, with no speed or time claimed', () => {
+  let state = sampleDownloadProgress(null, 0, 10_000, 0);
+  state = sampleDownloadProgress(state, 4000, 10_000, 1000);
+  assert.ok(state.bytesPerSecond > 0);
+  assert.equal(state.stalled, false);
+  // Same byte count for the next four seconds: nothing is arriving.
+  for (const at of [2000, 3000, 4000, 5000]) state = sampleDownloadProgress(state, 4000, 10_000, at);
+  assert.equal(state.stalled, true);
+  assert.equal(state.bytesPerSecond, 0);
+  assert.equal(state.secondsRemaining, null);
+  // And it recovers as soon as data flows again.
+  state = sampleDownloadProgress(state, 5000, 10_000, 6000);
+  assert.equal(state.stalled, false);
+  assert.ok(state.bytesPerSecond > 0);
+});

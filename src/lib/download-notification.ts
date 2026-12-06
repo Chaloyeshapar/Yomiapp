@@ -86,7 +86,7 @@ function update() {
     const metrics = downloadProgressSnapshot()[active.uri];
     const waiting = jobs.filter((item) => item.status === 'queued').length;
     const { title, text, big, percent } = downloadNotificationText(
-      active, metrics?.bytes ?? 0, metrics?.bytesPerSecond ?? 0, metrics?.secondsRemaining ?? null, waiting,
+      active, metrics?.bytes ?? 0, metrics?.bytesPerSecond ?? 0, metrics?.secondsRemaining ?? null, waiting, metrics?.stalled ?? false,
     );
     native.showDownload(title, text, big, percent);
     showing = true;

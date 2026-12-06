@@ -27,7 +27,9 @@ function JobRow({ job, bytes, progress, onPassword }: { job: DownloadJob; bytes:
   const running = job.status === 'active' || job.status === 'queued';
   const remaining = Math.max(0, job.size - bytes);
   const transfer = job.status === 'active'
-    ? ` · ${progress?.bytesPerSecond ? `${sizeLabel(progress.bytesPerSecond)}/s` : 'Measuring speed'} · ${progress?.secondsRemaining != null ? `${formatTime(progress.secondsRemaining)} left` : 'Calculating time'}`
+    ? progress?.stalled
+      ? ' · No data coming in · waiting for the connection'
+      : ` · ${progress?.bytesPerSecond ? `${sizeLabel(progress.bytesPerSecond)}/s` : 'Measuring speed'} · ${progress?.secondsRemaining != null ? `${formatTime(progress.secondsRemaining)} left` : 'Calculating time'}`
     : '';
   const subtitle = `${label[job.status]} · ${percent}% · ${sizeLabel(job.size)} total · ${sizeLabel(remaining)} left${transfer}${job.error ? ` · ${job.error}` : ''}`;
 
