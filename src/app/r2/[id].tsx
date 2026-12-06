@@ -13,6 +13,7 @@ import {
   cancelDownload, downloadVideo, pauseDownload, percentOf, useReceivedBytes,
 } from '../../lib/downloads';
 import { deleteVideo, findDownload, r2Credentials, renameVideo } from '../../lib/r2-library';
+import { retryR2Thumbnails } from '../../lib/r2-thumbnails';
 import { baseName, BUILTIN_R2_ID, r2Uri, type R2ListedObject } from '../../lib/r2-utils';
 import { downloadJobsStore, prefsStore, r2DownloadsStore, r2Store, setPrefs } from '../../lib/store';
 import { useColors } from '../../theme';
@@ -102,7 +103,10 @@ export default function R2StorageScreen() {
           headerRight: () => (
             <View style={{ flexDirection: 'row' }}>
               <IconButton icon={r2Thumbnails ? 'image' : 'image-outline'} label={r2Thumbnails ? 'Turn thumbnails off' : 'Turn thumbnails on'}
-                onPress={() => setPrefs({ r2Thumbnails: !r2Thumbnails })} />
+                onPress={() => {
+                  if (!r2Thumbnails) retryR2Thumbnails();
+                  setPrefs({ r2Thumbnails: !r2Thumbnails });
+                }} />
               <LayoutButton area="r2" />
             </View>
           ),
@@ -127,7 +131,7 @@ export default function R2StorageScreen() {
           maxToRenderPerBatch={4}
           keyExtractor={(item) => item.key}
           contentContainerStyle={objects.length ? { paddingBottom: 32, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
-          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} tintColor={colors.primary} />}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { retryR2Thumbnails(); void load(); }} tintColor={colors.primary} />}
           ListHeaderComponent={
             <>
               {usage && (

@@ -6,9 +6,10 @@
 /** The usual most one thumbnail may download. A video needing more keeps its film icon. */
 export const BUDGET = 500_000;
 const HEAD_BYTES = 16 * 1024;
-const PEEK_BYTES = 4 * 1024;
+const PEEK_BYTES = 24 * 1024;
 /** A little past the first frame, which some decoders want to see. */
-const SLACK = 4 * 1024;
+const SLACK = 16 * 1024;
+const PREFIX_STEPS = [96 * 1024, 224 * 1024];
 
 export class TooLarge extends Error {}
 
@@ -51,12 +52,12 @@ export function firstFrame(moov: Uint8Array): { offset: number; size: number } |
     if (!handler || typeAt(handler, 8) !== 'vide') continue;
     const info = children(media, 'minf')[0];
     const table = info && children(info, 'stbl')[0];
-    if (!table) return null;
+    if (!table) continue;
     const sizes = children(table, 'stsz')[0];
     const short = children(table, 'stco')[0];
     const long = children(table, 'co64')[0];
     // Fragmented files have empty tables here.
-    if (!sizes || sizes.length < 12 || !uint32At(sizes, 8)) return null;
+    if (!sizes || sizes.length < 12 || !uint32At(sizes, 8)) continue;
     const size = uint32At(sizes, 4) || (sizes.length >= 16 ? uint32At(sizes, 12) : 0);
     const offset = short && short.length >= 12 ? uint32At(short, 8) : long && long.length >= 16 ? uint64At(long, 8) : 0;
     return size && offset ? { offset, size } : null;
@@ -64,7 +65,13 @@ export function firstFrame(moov: Uint8Array): { offset: number; size: number } |
   return null;
 }
 
-export async function thumbnailParts(fileSize: number, read: ReadRange, budget = BUDGET): Promise<Part[]> {
+export async function thumbnailParts(
+  fileSize: number,
+  read: ReadRange,
+  budget = BUDGET,
+  onPrefix?: (parts: Part[]) => Promise<boolean>,
+): Promise<Part[]> {
+  if (fileSize <= 0) return [];
   const parts: Part[] = [];
   let spent = 0;
   const fetchPart = async (offset: number, length: number) => {
@@ -87,10 +94,19 @@ export async function thumbnailParts(fileSize: number, read: ReadRange, budget =
     whole.set(rest, from - start);
     return whole;
   };
-  /** For other formats the frame cannot be located, so take the start of the file. */
+  /** For other formats the frame cannot be located, so take the start of the file (progressively if supported). */
   const start = async () => {
-    const end = Math.min(fileSize, head.length + budget - spent);
-    if (end > head.length) await fetchPart(head.length, end - head.length);
+    let cursor = head.length;
+    const maxEnd = Math.min(fileSize, cursor + Math.max(0, budget - spent));
+    if (onPrefix) {
+      for (const step of PREFIX_STEPS) {
+        if (step <= cursor || step >= maxEnd) continue;
+        await fetchPart(cursor, step - cursor);
+        cursor = step;
+        if (await onPrefix(parts)) return parts;
+      }
+    }
+    if (maxEnd > cursor) await fetchPart(cursor, maxEnd - cursor);
     return parts;
   };
 
@@ -99,7 +115,14 @@ export async function thumbnailParts(fileSize: number, read: ReadRange, budget =
   let offset = 0;
   for (let boxes = 0; boxes < 32 && offset + 8 <= fileSize; boxes++) {
     const end = Math.min(offset + 16, fileSize);
-    const header = end <= head.length ? head.subarray(offset, end) : await fetchPart(offset, Math.min(PEEK_BYTES, fileSize - offset));
+    let header: Uint8Array;
+    if (end <= head.length) {
+      header = head.subarray(offset, end);
+    } else {
+      const remaining = budget - spent;
+      if (remaining < 8) break;
+      header = await fetchPart(offset, Math.min(PEEK_BYTES, fileSize - offset, remaining));
+    }
     const box = boxAt(header, 0);
     if (!box) break;
     if (box.type === 'moov') {
@@ -114,8 +137,12 @@ export async function thumbnailParts(fileSize: number, read: ReadRange, budget =
         if (peek.length < index.length) index.set(await fetchPart(offset + peek.length, index.length - peek.length), peek.length);
       }
       const frame = firstFrame(index.subarray(box.header));
-      if (!frame) return start();
-      await span(frame.offset, Math.min(frame.offset + frame.size + SLACK, fileSize));
+      if (!frame || frame.offset >= fileSize) return start();
+      const frameEnd = Math.min(frame.offset + frame.size, fileSize);
+      const needed = Math.max(0, frameEnd - Math.max(frame.offset, head.length));
+      const available = Math.max(0, budget - spent);
+      const extraSlack = Math.min(SLACK, Math.max(0, available - needed));
+      await span(frame.offset, Math.min(frameEnd + extraSlack, fileSize));
       return parts;
     }
     offset += box.size;
