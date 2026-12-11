@@ -78,7 +78,7 @@ Return [temporary credentials](https://developers.cloudflare.com/r2/api/s3/tempo
 
 ### Expo
 
-Set one variable in each EAS environment (`development`, `preview` and `production`):
+Set one optional variable in each EAS environment (`development`, `preview` and `production`):
 
 | Name | Value |
 | --- | --- |
@@ -104,10 +104,13 @@ Yomi uses native modules, including `expo-video`, media-library access, secure s
 Clone this repository and install dependencies:
 
 ```bash
-git clone https://github.com/Chaloyeshapar/Yomi.git
-cd Yomi
+git clone https://github.com/Chaloyeshapar/Yomiapp.git
+cd Yomiapp
 npm install
+cp .env.example .env
 ```
+
+Fill in the required values in `.env` before running Expo commands. Never commit the actual `.env` file.
 
 Run a native development build locally:
 
@@ -157,11 +160,39 @@ npx eas-cli@latest build --platform android --profile store
 
 The EAS configuration uses remote app-version management and automatically increments build numbers for these profiles.
 
-### Expo project configuration
+### Expo project identity
 
-This repository has its own Expo configuration in `app.json`, including its Expo account owner and EAS project ID. Keep this repository's Expo/EAS identity separate from any other Yomi repository: use the `app.json` and `eas.json` from the checkout you are building, and do not copy another repository's project ID or build configuration into this one.
+This repository is linked to the existing Expo project whose slug is **`yomii`**. That slug is intentionally fixed in `app.json`; the visible app name remains **Yomi**, and the npm package name remains **`yomi`**. These names do not need to match.
 
-Native app identifiers and plugin settings are also defined in `app.json`. Review that file before changing application identity, native permissions, plugins, or build properties.
+The `EAS_PROJECT_ID` value must be the UUID of that exact Expo project. An EAS project ID is permanently associated with one slug, so do not replace it with an ID belonging to another project. Do not set `APP_SLUG`; it is not used by the app config.
+
+### Expo/EAS environment variables
+
+The dynamic config reads these variables when resolving the app config. Configure the required values in **all three** EAS environments used by the build profiles: `development`, `preview`, and `production`.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `EAS_PROJECT_ID` | Yes | UUID of the existing Expo project with slug `yomii`; use the same value in every environment. |
+| `IOS_BUNDLE_ID` | Yes | Existing iOS bundle identifier for this app. |
+| `ANDROID_PACKAGE` | Yes | Existing Android application ID for this app. |
+| `APP_NAME` | No | Display name; defaults to `Yomi`. |
+| `APP_VERSION` | No | App version; defaults to `1.3.0`. EAS uses remote app-version management for build numbers. |
+| `APP_OWNER` | No | Expo account or organization slug. |
+| `APP_SCHEME` | No | Deep-link scheme; defaults to `yomii`. |
+| `BASE_URL` | No | Root HTTPS URL of the shared-drive Render service. |
+
+These are app-configuration values, not credentials. In Expo, use **Plain text** or **Sensitive** visibility for them; EAS **Secret** variables are not available when EAS CLI resolves a dynamic app config. See [Expo's environment-variable usage guide](https://docs.expo.dev/eas/environment-variables/usage/).
+
+For local commands, copy `.env.example` to `.env` and fill in the same IDs. Then verify the fully resolved config before building:
+
+```bash
+npx expo config --json
+npx eas-cli@latest project:info
+```
+
+The resolved config must show `slug: "yomii"`, and its `extra.eas.projectId` must be the ID of the same Expo project. If `project:info` reports a different project, stop and correct `EAS_PROJECT_ID` in all three EAS environments before building.
+
+Native app identifiers and plugin settings are also defined in `app.json` and `app.config.ts`. Review these files before changing application identity, native permissions, plugins, or build properties.
 
 ## Quality checks
 
@@ -186,9 +217,10 @@ npm test
 │   └── theme.ts        # Theme definitions
 ├── modules/            # Local native module that finds the SD card
 ├── tests/              # Unit tests
-├── app.json            # Expo app and native configuration
+├── app.json            # Static Expo app identity and native configuration
+├── app.config.ts       # Dynamic Expo/EAS environment configuration
 ├── eas.json            # EAS build and submit profiles
-├── package.json        # Dependencies and project scripts
+├── package.json        # Dependencies and scripts
 └── tsconfig.json       # TypeScript configuration
 ```
 
