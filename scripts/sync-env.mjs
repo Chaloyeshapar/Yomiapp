@@ -39,28 +39,23 @@ function loadEnvFiles() {
   }
 }
 
-function toSlug(name) {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
 loadEnvFiles();
-
-const appName = process.env.APP_NAME?.trim();
-const packageName = process.env.APP_SLUG?.trim() || (appName ? toSlug(appName) : '');
-const version = process.env.APP_VERSION?.trim();
-
-if (!packageName) {
-  throw new Error('Missing APP_SLUG or APP_NAME in environment.');
-}
-if (!version) {
-  throw new Error('Missing APP_VERSION in environment.');
-}
 
 const pkgPath = path.join(root, 'package.json');
 const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+
+// APP_SLUG belongs to Expo identity and must never rename the npm package.
+// Keep the package name stable unless NPM_PACKAGE_NAME is explicitly supplied.
+const packageName = process.env.NPM_PACKAGE_NAME?.trim() || pkg.name;
+const version = process.env.APP_VERSION?.trim() || pkg.version;
+
+if (!packageName) {
+  throw new Error('Missing package.json name or NPM_PACKAGE_NAME.');
+}
+if (!version) {
+  throw new Error('Missing package.json version or APP_VERSION.');
+}
+
 pkg.name = packageName;
 pkg.version = version;
 fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
