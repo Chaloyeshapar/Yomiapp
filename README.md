@@ -178,7 +178,7 @@ The dynamic config reads these variables when resolving the app config. Configur
 | `APP_NAME` | No | Display name; defaults to `Yomi`. |
 | `APP_VERSION` | No | App version; defaults to `1.3.0`. EAS uses remote app-version management for build numbers. |
 | `APP_OWNER` | No | Expo account or organization slug. |
-| `APP_SCHEME` | No | Deep-link scheme; defaults to `yomii`. |
+| `APP_SCHEME` | No | Deep-link scheme; defaults to `yomi`. |
 | `BASE_URL` | No | Root HTTPS URL of the shared-drive Render service. |
 
 These are app-configuration values, not credentials. In Expo, use **Plain text** or **Sensitive** visibility for them; EAS **Secret** variables are not available when EAS CLI resolves a dynamic app config. See [Expo's environment-variable usage guide](https://docs.expo.dev/eas/environment-variables/usage/).
