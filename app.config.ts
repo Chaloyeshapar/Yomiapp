@@ -55,14 +55,23 @@ function optionalEnv(key: string): string | undefined {
   return value || undefined;
 }
 
-function requireEnv(key: string): string {
-  const value = optionalEnv(key);
-  if (!value) {
+function requireEasProjectId(): string {
+  // EAS_PROJECT_ID is used during local config resolution. The built-in
+  // fallback is available on the remote build worker after EAS selects a project.
+  const projectId = optionalEnv('EAS_PROJECT_ID') ?? optionalEnv('EAS_BUILD_PROJECT_ID');
+  if (!projectId) {
     throw new Error(
-      `Missing required Expo environment variable "${key}". Set it in your local .env file and in each EAS environment used by eas.json.`,
+      'Missing EAS_PROJECT_ID. Set the UUID of the existing Expo project with slug "yomii" in every EAS environment (development, preview and production).',
     );
   }
-  return value;
+
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)) {
+    throw new Error(
+      'EAS_PROJECT_ID must be the Expo project UUID, not the project slug. It must point to the existing Expo project with slug "yomii".',
+    );
+  }
+
+  return projectId;
 }
 
 function normalizeBaseUrl(value: string | undefined): string | undefined {
@@ -90,30 +99,11 @@ function normalizeBaseUrl(value: string | undefined): string | undefined {
   return url.origin;
 }
 
-function requireEasProjectId(): string {
-  // EAS_PROJECT_ID is used by local config resolution. The built-in fallback
-  // covers the remote build worker after EAS has selected the linked project.
-  const projectId = optionalEnv('EAS_PROJECT_ID') ?? optionalEnv('EAS_BUILD_PROJECT_ID');
-  if (!projectId) {
-    throw new Error(
-      'Missing EAS_PROJECT_ID. Set the UUID of the existing Expo project with slug "yomii" in every EAS environment (development, preview and production).',
-    );
-  }
-
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)) {
-    throw new Error(
-      'EAS_PROJECT_ID must be the Expo project UUID, not the project slug. It must point to the existing Expo project with slug "yomii".',
-    );
-  }
-
-  return projectId;
-}
-
 export default ({ config }: ConfigContext): ExpoConfig => {
   loadEnvFiles();
 
-  // This project is already linked to the EAS project whose immutable slug is
-  // "yomii". Keep the app slug independent from APP_NAME and npm package.json.
+  // This repository is linked to the EAS project whose immutable slug is
+  // "yomii". The visible app name and npm package name remain "Yomi"/"yomi".
   if (config.slug && config.slug !== EAS_PROJECT_SLUG) {
     throw new Error(
       `Expo slug mismatch: app.json must use "${EAS_PROJECT_SLUG}" because EAS_PROJECT_ID points to that EAS project.`,
@@ -123,7 +113,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const name = optionalEnv('APP_NAME') ?? config.name ?? 'Yomi';
   const version = optionalEnv('APP_VERSION') ?? config.version ?? '1.3.0';
   const owner = optionalEnv('APP_OWNER') ?? config.owner;
-  const scheme = optionalEnv('APP_SCHEME') ?? EAS_PROJECT_SLUG;
+  // Preserve the existing yomi deep-link scheme; it is independent of EAS slug.
+  const scheme = optionalEnv('APP_SCHEME') ?? config.scheme ?? 'yomi';
   const iosBundleId = optionalEnv('IOS_BUNDLE_ID') ?? config.ios?.bundleIdentifier;
   const androidPackage = optionalEnv('ANDROID_PACKAGE') ?? config.android?.package;
   const easProjectId = requireEasProjectId();
