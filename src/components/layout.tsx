@@ -1,10 +1,12 @@
 /** List or grid view, chosen per screen. */
 import { Image } from 'expo-image';
+import { AnimatedPressable, Text } from 'panelui-native';
 import { memo, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { gridColumns, layoutOf, setLayout, type LayoutArea } from '../lib/layout';
 import { prefsStore } from '../lib/store';
+import { uiConfig } from '../lib/ui-config';
 import { radius, useColors } from '../theme';
 import { Icon, IconButton, type IconName } from './ui';
 
@@ -42,20 +44,32 @@ export const Card = memo(function Card({ columns, icon, iconColor, uri, thumb, t
   const colors = useColors();
   return (
     <View style={[styles.card, { width: `${100 / columns}%` }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress} onLongPress={onLongPress}
-        style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+      <AnimatedPressable
+        pressScale={uiConfig.enableMotionAnimations ? 0.975 : 1}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        onPress={onPress}
+        onLongPress={onLongPress}>
         {thumb ?? (
-          <View style={[styles.thumb, { backgroundColor: colors.fill }]}>
+          <View style={[styles.thumb, { backgroundColor: colors.fill, borderColor: colors.border }]}>
             <Icon name={icon ?? 'film'} size={36} color={iconColor ?? colors.muted} />
             {/* Glide on Android renders a frame straight from the video file. */}
             {Platform.OS === 'android' && uri && /^(file|content):/.test(uri) && (
-              <Image source={uri} style={StyleSheet.absoluteFill} contentFit="cover" recyclingKey={uri} decodeFormat="rgb" cachePolicy="memory-disk" />
+              <Image
+                source={uri}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                recyclingKey={uri}
+                decodeFormat="rgb"
+                cachePolicy="memory-disk"
+                transition={uiConfig.thumbnailTransitionMs}
+              />
             )}
           </View>
         )}
-        <Text numberOfLines={2} style={{ color: colors.text, fontSize: 14, fontWeight: '500', paddingTop: 6 }}>{title}</Text>
-        {!!subtitle && <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{subtitle}</Text>}
-      </Pressable>
+        <Text numberOfLines={2} size="sm" weight="medium" className="pt-1.5">{title}</Text>
+        {!!subtitle && <Text numberOfLines={1} size="xs" muted className="mt-0.5">{subtitle}</Text>}
+      </AnimatedPressable>
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>
   );
@@ -64,6 +78,6 @@ export const Card = memo(function Card({ columns, icon, iconColor, uri, thumb, t
 const styles = StyleSheet.create({
   cards: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 6 },
   card: { padding: 6 },
-  thumb: { width: '100%', aspectRatio: 16 / 10, borderRadius: radius.sm, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: '100%', aspectRatio: 16 / 10, borderRadius: radius.sm, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' },
 });

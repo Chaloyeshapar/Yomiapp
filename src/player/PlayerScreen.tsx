@@ -7,11 +7,12 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView, type AudioTrack, type SubtitleTrack, type VideoSize } from 'expo-video';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, AppState, PixelRatio, Platform, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
+import { AppState, PixelRatio, Platform, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { Glass } from '../components/glass';
 import { Button, Icon } from '../components/ui';
+import { showAlert } from '../lib/dialog';
 import { clamp, formatTime } from '../lib/format';
 import { getQueue, setQueueIndex, subscribeQueue } from '../lib/play';
 import { resolveSource } from '../lib/sources';
@@ -19,12 +20,13 @@ import { addToHistory, playbackStore, prefsStore, savePlayback, setPrefs } from 
 import { audioTrackKey, audioTrackName, selectedAudioTrackKey } from '../lib/audio-tracks';
 import { parseSubtitles, type Cue } from '../lib/subtitles';
 import type { ContentScale, LoopMode, PlaybackState, PlayItem } from '../lib/types';
+import { useColors, usePlayerTone } from '../theme';
 import { Controls, UnlockButton, type Panel } from './Controls';
 import { GestureLayer, type Feedback, type ZoomValues } from './gestures';
 import { finishedForReal, neighbour, playOrder } from './queue-order';
 import { Option, SidePanel } from './SidePanel';
 import { SubtitleOverlay } from './SubtitleOverlay';
-import { releaseBrightness, readBrightness, showSystemVolumeUI, writeBrightness } from './system';
+import { releaseBrightness, readBrightness, showSystemVolumeUI, watchVolume, writeBrightness } from './system';
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
 const SCALES: [ContentScale, string][] = [['fit', 'Best fit'], ['stretch', 'Stretch'], ['crop', 'Crop'], ['original', '100%']];
@@ -54,24 +56,32 @@ function createChannel<T>(initial: T) {
 
 type FeedbackChannel = ReturnType<typeof createChannel<Feedback>>;
 
+const volumeIcon = (value: number) =>
+  value <= 0 ? 'volume-mute' : value < 0.34 ? 'volume-low' : value < 0.67 ? 'volume-medium' : 'volume-high';
+
 const FeedbackOverlay = memo(function FeedbackOverlay({ channel }: { channel: FeedbackChannel }) {
   const feedback = useSyncExternalStore(channel.subscribe, channel.get);
+  const tone = usePlayerTone();
   if (!feedback) return null;
+  const text = [styles.big, { color: tone.fg }];
   return (
     <View style={styles.feedback} pointerEvents="none" accessibilityLiveRegion="polite">
       <Glass onMedia style={styles.bubble}>
         {feedback.kind === 'seek' && (
-          <Text style={styles.big}>
+          <Text style={text}>
             {formatTime(feedback.time)}  [{feedback.delta < 0 ? '-' : '+'}{formatTime(Math.abs(feedback.delta))}]
           </Text>
         )}
         {(feedback.kind === 'volume' || feedback.kind === 'brightness') && (
           <>
-            <Icon name={feedback.kind === 'volume' ? 'volume-high' : 'sunny'} color="#fff" />
-            <Text style={styles.big}>{Math.round(feedback.value * 100)}%</Text>
+            <Icon name={feedback.kind === 'volume' ? volumeIcon(feedback.value) : 'sunny'} color={tone.fg} />
+            <View style={[styles.levelTrack, { backgroundColor: tone.track }]}>
+              <View style={[styles.levelFill, { backgroundColor: tone.fg, width: `${Math.round(feedback.value * 100)}%` }]} />
+            </View>
+            <Text style={[text, styles.level]}>{Math.round(feedback.value * 100)}%</Text>
           </>
         )}
-        {feedback.kind === 'text' && <Text style={styles.big}>{feedback.text}</Text>}
+        {feedback.kind === 'text' && <Text style={text}>{feedback.text}</Text>}
       </Glass>
     </View>
   );
@@ -81,6 +91,7 @@ export function PlayerScreen() {
   const queue = useSyncExternalStore(subscribeQueue, getQueue);
   const item: PlayItem | undefined = queue.items[queue.index];
   const prefs = prefsStore.use();
+  const colors = useColors();
 
   const player = useVideoPlayer(null, (p) => {
     p.timeUpdateEventInterval = 0.25;
@@ -233,7 +244,7 @@ export function PlayerScreen() {
       player.subtitleTrack = null;
       return true;
     } catch (e) {
-      if (pending.current === owner) Alert.alert('Could not load subtitles', e instanceof Error ? e.message : String(e));
+      if (pending.current === owner) showAlert('Could not load subtitles', e instanceof Error ? e.message : String(e));
       return false;
     }
   };
@@ -419,6 +430,11 @@ export function PlayerScreen() {
     else if (!value) feedbackChannel.set(null);
   }, [feedbackChannel]);
 
+  // The system volume bar is hidden here, so the volume keys need an on-screen level of their own.
+  useEffect(() => watchVolume((value) => {
+    if (focused.current) show({ kind: 'volume', value }, 1200);
+  }), [show]);
+
   const seek = useCallback((target: number) => {
     if (!loaded.current) return;
     const position = clamp(target, 0, progress.current.duration);
@@ -538,7 +554,7 @@ export function PlayerScreen() {
   }, [videoSize, rotation, prefs.orientation]);
   const onLoop = useCallback(() => setPrefs({ loop: NEXT_LOOP[prefsStore.get().loop] }), []);
   const onShuffle = useCallback(() => setPrefs({ shuffle: !prefsStore.get().shuffle }), []);
-  const onPip = useCallback(() => view.current?.startPictureInPicture().catch(() => Alert.alert('Picture-in-picture is not available')), []);
+  const onPip = useCallback(() => view.current?.startPictureInPicture().catch(() => showAlert('Picture-in-picture is not available')), []);
   const onBackground = useCallback(() => {
     const nextBg = !prefsStore.get().backgroundPlay;
     setPrefs({ backgroundPlay: nextBg });
@@ -664,13 +680,15 @@ export function PlayerScreen() {
 
       {!!error && (
         <View style={styles.error}>
-          <Icon name="alert-circle-outline" color="#fff" size={48} />
-          <Text style={styles.big}>Cannot play this video</Text>
-          <Text style={styles.detail}>{error}</Text>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <Button label="Back" quiet onPress={leave} />
-            <Button label="Retry" quiet onPress={() => setRetry((r) => r + 1)} />
-            {next !== null && <Button label="Next" quiet onPress={() => goTo(next)} />}
+          <View style={[styles.errorCard, { backgroundColor: colors.popover, borderColor: colors.border }]}>
+            <Icon name="alert-circle-outline" color={colors.danger} size={48} />
+            <Text style={[styles.big, { color: colors.text }]}>Cannot play this video</Text>
+            <Text style={[styles.detail, { color: colors.muted }]}>{error}</Text>
+            <View style={styles.errorActions}>
+              <Button label="Back" quiet onPress={leave} />
+              <Button label="Retry" quiet={next !== null} onPress={() => setRetry((r) => r + 1)} />
+              {next !== null && <Button label="Next" onPress={() => goTo(next)} />}
+            </View>
           </View>
         </View>
       )}
@@ -754,8 +772,13 @@ const styles = StyleSheet.create({
   stage: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   feedback: { ...StyleSheet.absoluteFill, alignItems: 'center', paddingTop: 90 },
   bubble: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 24, paddingHorizontal: 20, paddingVertical: 12 },
-  big: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  detail: { color: '#ccc', textAlign: 'center' },
+  big: { fontSize: 17, fontWeight: '700' },
+  level: { minWidth: 48, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  levelTrack: { width: 120, height: 5, borderRadius: 3, overflow: 'hidden' },
+  levelFill: { height: '100%', borderRadius: 3 },
+  detail: { textAlign: 'center' },
   unlock: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'flex-start', paddingLeft: 40 },
-  error: { ...StyleSheet.absoluteFill, backgroundColor: '#000e', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 32 },
+  error: { ...StyleSheet.absoluteFill, backgroundColor: '#000e', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  errorCard: { width: '100%', maxWidth: 420, alignItems: 'center', gap: 12, padding: 20, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 },
 });

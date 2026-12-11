@@ -3,45 +3,57 @@ import type { ComponentRef, ReactNode, RefObject } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { prefsStore } from '../lib/store';
-import { useColors } from '../theme';
+import { uiConfig } from '../lib/ui-config';
+import { useColors, usePlayerTone } from '../theme';
 
 type Props = {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
-  /** Glass over video or other dark content, whatever the app theme. */
+  /** A surface drawn over video; light or dark with the app theme. */
   onMedia?: boolean;
   /** Content to blur behind this surface. Without it the glass is tinted only. */
   blurTarget?: RefObject<ComponentRef<typeof View> | null>;
   /** Remounts only the BlurView when switching blur targets. */
   blurKey?: string;
-  /** Darkness of a surface over video, 0 to 1. The rim and sheen fade with it. */
+  /** How solid a surface over video is, 0 to 1. The rim and sheen fade with it. */
   backdrop?: number;
 };
 
 /**
  * A "liquid glass" surface: translucent tint, a light sheen and a bright rim.
- * With the setting off it is a plain solid surface.
+ * With the setting off it uses PanelUI's popover surface.
  */
 export function Glass({ children, style, onMedia, blurTarget, blurKey, backdrop }: Props) {
   const colors = useColors();
-  const liquidGlass = prefsStore.useSelector((p) => p.liquidGlass);
-  const dark = onMedia || colors.dark;
-
-  const media = backdrop === undefined ? undefined : `rgba(28,28,30,${backdrop})`;
+  const liquidGlass = prefsStore.useSelector((p) => p.liquidGlass) && uiConfig.enableNativeGlassBlur;
+  const tone = usePlayerTone(backdrop);
+  const dark = onMedia ? !tone.light : colors.dark;
   const rim = backdrop === undefined ? 1 : Math.min(1, backdrop / 0.55);
 
   if (!liquidGlass) {
-    return <View style={[{ backgroundColor: onMedia ? (media ?? '#1C1C1EE6') : colors.surface }, style]}>{children}</View>;
+    return (
+      <View
+        style={[
+          onMedia
+            ? { backgroundColor: tone.surface }
+            : { backgroundColor: colors.popover, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+          style,
+        ]}>
+        {children}
+      </View>
+    );
   }
 
   const blurred = !!blurTarget;
-  const tint = media ?? (dark ? (blurred ? '#1C1C1E80' : onMedia ? '#1C1C1E8C' : '#26262AE6') : blurred ? '#FFFFFF8C' : '#FFFFFFE6');
+  const solid = dark ? (blurred ? '#1C1C1E80' : '#1D1D1DE6') : blurred ? '#FFFFFF8C' : '#FFFFFFE6';
+  const media = backdrop === undefined ? (dark ? '#1C1C1E8C' : '#FFFFFFD9') : tone.surface;
+  const tint = onMedia ? media : solid;
   return (
     <View
       style={[
         styles.glass,
         {
-          borderColor: dark ? `rgba(255,255,255,${0.19 * rim})` : '#FFFFFFD0',
+          borderColor: dark ? `rgba(255,255,255,${0.19 * rim})` : colors.border,
           boxShadow: dark ? `0 6px 24px rgba(0,0,0,${0.35 * rim})` : '0 6px 24px rgba(0,0,0,0.12)',
         },
         style,

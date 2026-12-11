@@ -1,7 +1,8 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import { Spinner } from 'panelui-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList } from 'react-native';
+import { FlatList, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../../components/layout';
 import { Button, Empty, Row } from '../../components/ui';
@@ -11,8 +12,10 @@ import { passwordKey } from '../../lib/secrets';
 import { connectionStore } from '../../lib/store';
 import { authHeaders, listDirectory, SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS, type DavEntry } from '../../lib/webdav';
 import { useColors } from '../../theme';
+import { useNoticeSpace } from '../../lib/notice-space';
 
 export default function WebDavScreen() {
+  const noticeSpace = useNoticeSpace();
   const colors = useColors();
   const { id, url, name } = useLocalSearchParams<{ id: string; url?: string; name?: string }>();
   const connection = connectionStore.use().find((c) => c.id === id);
@@ -47,7 +50,7 @@ export default function WebDavScreen() {
         <Button label="Try again" onPress={load} />
       </Empty>
     );
-  if (!result) return <>{title}<ActivityIndicator style={{ flex: 1 }} color={colors.text} /></>;
+  if (!result) return <>{title}<View className="flex-1 items-center justify-center"><Spinner size="lg" label="Loading folder" /></View></>;
 
   const visible = result.entries.filter((e) => e.isDirectory || VIDEO_EXTENSIONS.test(e.name));
   const videos = visible.filter((e) => !e.isDirectory);
@@ -66,8 +69,9 @@ export default function WebDavScreen() {
         key={columns}
         numColumns={columns}
         data={visible}
+        showsVerticalScrollIndicator={false}
         keyExtractor={(e) => e.url}
-        contentContainerStyle={visible.length ? { paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
+        contentContainerStyle={visible.length ? { paddingBottom: noticeSpace, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
         ListEmptyComponent={<Empty icon="folder-open-outline" title="No videos here" />}
         renderItem={({ item }) => {
           const icon = item.isDirectory ? 'folder' : 'film';

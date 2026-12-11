@@ -75,3 +75,18 @@ export type ContentScale = 'fit' | 'stretch' | 'crop' | 'original';
 export type LoopMode = 'off' | 'one' | 'all';
 export type OrientationMode = 'auto' | 'video' | 'landscape' | 'portrait';
 export type DoubleTap = 'both' | 'seek' | 'playPause' | 'none';
+
+export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly';
+
+/** A reminder made inside Yomi. `at` is when it first goes off, as a timestamp in milliseconds. */
+export type Reminder = {
+  id: string;
+  title: string;
+  note?: string;
+  at: number;
+  repeat: Repeat;
+  /** A one-off reminder that has been ticked off. */
+  done?: boolean;
+  /** For a repeating reminder: the occurrence that was ticked off last. */
+  lastDone?: number;
+};

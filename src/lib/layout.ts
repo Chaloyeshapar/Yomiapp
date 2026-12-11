@@ -1,4 +1,5 @@
 import { prefsStore, setPrefs, type Prefs } from './store';
+import { uiConfig } from './ui-config';
 
 export type Layout = 'list' | 'grid';
 
@@ -21,7 +22,8 @@ export const layoutOf = (prefs: Pick<Prefs, 'grid' | 'layouts'>, area: LayoutAre
   return chosen === 'grid' || chosen === 'list' ? chosen : prefs.grid ? 'grid' : 'list';
 };
 
-export const gridColumns = (layout: Layout, width: number) => (layout === 'grid' ? Math.max(2, Math.floor(width / 180)) : 1);
+export const gridColumns = (layout: Layout, width: number) =>
+  layout === 'grid' ? Math.max(2, Math.floor(width / uiConfig.gridMinColumnWidth)) : 1;
 
 export const setLayout = (area: LayoutArea, layout: Layout) =>
   setPrefs({ layouts: { ...prefsStore.get().layouts, [area]: layout } });

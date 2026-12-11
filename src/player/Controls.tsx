@@ -8,7 +8,7 @@ import { Icon, IconButton } from '../components/ui';
 import { formatTime } from '../lib/format';
 import { playerButtons, type PlayerButtonId } from '../lib/player-buttons';
 import type { ContentScale, LoopMode } from '../lib/types';
-import { radius } from '../theme';
+import { radius, usePlayerTone } from '../theme';
 
 export type Panel = 'audio' | 'subtitles' | 'speed' | 'scale' | 'playlist';
 export type TimeChannel = { get: () => number; subscribe: (listener: () => void) => () => void };
@@ -28,7 +28,7 @@ type Props = {
   /** Multiplier for button size; the layout wraps to fit. */
   size: number;
   opacity: number;
-  /** Darkness of the black background behind the icons. */
+  /** How solid the background behind the icons is. */
   backdrop: number;
   hidden: string[];
   onBack: () => void;
@@ -52,18 +52,20 @@ const TOP: PlayerButtonId[] = ['playlist', 'speed', 'audio', 'subtitles'];
 const BOTTOM: PlayerButtonId[] = ['lock', 'scale', 'pip', 'background', 'repeat', 'shuffle', 'rotate'];
 
 const Timeline = memo(function Timeline({
-  timeChannel, duration, showRemaining, onScrubStart, onScrub, onScrubEnd, onToggleRemaining,
-}: Pick<Props, 'timeChannel' | 'duration' | 'showRemaining' | 'onScrubStart' | 'onScrub' | 'onScrubEnd' | 'onToggleRemaining'>) {
+  timeChannel, duration, showRemaining, onScrubStart, onScrub, onScrubEnd, onToggleRemaining, backdrop,
+}: Pick<Props, 'backdrop' | 'timeChannel' | 'duration' | 'showRemaining' | 'onScrubStart' | 'onScrub' | 'onScrubEnd' | 'onToggleRemaining'>) {
   const liveTime = useSyncExternalStore(timeChannel.subscribe, timeChannel.get);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
   const anchor = useRef(0);
   const active = useRef(false);
 
   const shownTime = scrubTime ?? liveTime;
+  const tone = usePlayerTone(backdrop);
+  const time = [styles.time, { color: tone.fg }];
 
   return (
     <View style={styles.timeline}>
-      <Text style={styles.time}>{formatTime(shownTime)}</Text>
+      <Text style={time}>{formatTime(shownTime)}</Text>
       <Slider
         accessibilityLabel="Seek bar"
         style={{ flex: 1, height: 36 }}
@@ -71,9 +73,9 @@ const Timeline = memo(function Timeline({
         maximumValue={Math.max(duration, 1)}
         // eslint-disable-next-line react-hooks/refs
         value={scrubTime !== null ? anchor.current : liveTime}
-        minimumTrackTintColor="#fff"
-        maximumTrackTintColor="#fff5"
-        thumbTintColor="#fff"
+        minimumTrackTintColor={tone.fg}
+        maximumTrackTintColor={tone.track}
+        thumbTintColor={tone.fg}
         onSlidingStart={() => {
           const start = timeChannel.get();
           anchor.current = start;
@@ -93,7 +95,7 @@ const Timeline = memo(function Timeline({
         }}
       />
       <Pressable accessibilityLabel="Toggle remaining time" onPress={onToggleRemaining} hitSlop={12}>
-        <Text style={styles.time}>{showRemaining ? `-${formatTime(duration - shownTime)}` : formatTime(duration)}</Text>
+        <Text style={time}>{showRemaining ? `-${formatTime(duration - shownTime)}` : formatTime(duration)}</Text>
       </Pressable>
     </View>
   );
@@ -101,6 +103,7 @@ const Timeline = memo(function Timeline({
 
 export const Controls = memo(function Controls(p: Props) {
   const insets = useSafeAreaInsets();
+  const tone = usePlayerTone(p.backdrop);
   const icon = 21 * p.size;
   const shown = (id: PlayerButtonId) => !p.hidden.includes(id);
 
@@ -125,8 +128,8 @@ export const Controls = memo(function Controls(p: Props) {
       return (
         <View key={id}>
           <IconButton icon={playerButtons.find((b) => b.id === id)!.icon} label={id === 'repeat' ? `Repeat: ${p.loop}` : label}
-            size={icon} color={action.dim ? '#ffffff73' : '#fff'} onPress={action.run} />
-          {id === 'repeat' && p.loop === 'one' && <Text pointerEvents="none" style={styles.one}>1</Text>}
+            size={icon} color={action.dim ? tone.dim : tone.fg} onPress={action.run} />
+          {id === 'repeat' && p.loop === 'one' && <Text pointerEvents="none" style={[styles.one, { color: tone.fg }]}>1</Text>}
         </View>
       );
     });
@@ -138,7 +141,7 @@ export const Controls = memo(function Controls(p: Props) {
           icon={direction === 'next' ? 'play-skip-forward' : 'play-skip-back'}
           label={direction === 'next' ? 'Next' : 'Previous'}
           size={26 * p.size}
-          color="#fff"
+          color={tone.fg}
           disabled={direction === 'next' ? !p.hasNext : !p.hasPrevious}
           onPress={direction === 'next' ? p.onNext : p.onPrevious}
         />
@@ -154,8 +157,8 @@ export const Controls = memo(function Controls(p: Props) {
         pointerEvents="box-none"
         style={[styles.top, { top: insets.top + 8, left: insets.left + 12, right: insets.right + 12 }]}>
         <Glass onMedia backdrop={p.backdrop} style={[styles.pill, styles.titlePill]}>
-          <IconButton icon="chevron-back" label="Back" size={icon} color="#fff" onPress={p.onBack} />
-          <Text numberOfLines={1} style={styles.title}>{p.title}</Text>
+          <IconButton icon="chevron-back" label="Back" size={icon} color={tone.fg} onPress={p.onBack} />
+          <Text numberOfLines={1} style={[styles.title, { color: tone.fg }]}>{p.title}</Text>
         </Glass>
         {top.length > 0 && <Glass onMedia backdrop={p.backdrop} style={styles.pill}>{top}</Glass>}
       </View>
@@ -163,7 +166,7 @@ export const Controls = memo(function Controls(p: Props) {
       <View style={[styles.middle, { gap: 24 * p.size }]} pointerEvents="box-none">
         {skip('previous')}
         <Glass onMedia backdrop={p.backdrop} style={styles.round}>
-          <IconButton icon={p.playing ? 'pause' : 'play'} label={p.playing ? 'Pause' : 'Play'} size={34 * p.size} color="#fff" onPress={p.onPlayPause} />
+          <IconButton icon={p.playing ? 'pause' : 'play'} label={p.playing ? 'Pause' : 'Play'} size={34 * p.size} color={tone.fg} onPress={p.onPlayPause} />
         </Glass>
         {skip('next')}
       </View>
@@ -180,6 +183,7 @@ export const Controls = memo(function Controls(p: Props) {
             onScrub={p.onScrub}
             onScrubEnd={p.onScrubEnd}
             onToggleRemaining={p.onToggleRemaining}
+            backdrop={p.backdrop}
           />
           {bottom.length > 0 && <View style={styles.actions}>{bottom}</View>}
         </Glass>
@@ -190,9 +194,10 @@ export const Controls = memo(function Controls(p: Props) {
 
 /** Shown while the controls are locked. */
 export function UnlockButton({ onPress, size, backdrop }: { onPress: () => void; size: number; backdrop: number }) {
+  const tone = usePlayerTone(backdrop);
   return (
     <Glass onMedia backdrop={backdrop} style={styles.round}>
-      <IconButton icon="lock-closed" label="Unlock controls" size={24 * size} color="#fff" onPress={onPress} />
+      <IconButton icon="lock-closed" label="Unlock controls" size={24 * size} color={tone.fg} onPress={onPress} />
     </Glass>
   );
 }
@@ -200,12 +205,13 @@ export function UnlockButton({ onPress, size, backdrop }: { onPress: () => void;
 /** A non-interactive sample for the settings screen. */
 export function ButtonPreview({ size, opacity, backdrop, hidden }: { size: number; opacity: number; backdrop: number; hidden: string[] }) {
   const visible = playerButtons.filter((b) => !hidden.includes(b.id));
+  const tone = usePlayerTone(backdrop);
   return (
     <View style={styles.preview} pointerEvents="none">
       <View style={{ opacity }}>
         <Glass onMedia backdrop={backdrop} style={[styles.panel, { padding: 12 }]}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12 * size }}>
-            {visible.map((b) => <Icon key={b.id} name={b.icon} size={21 * size} color="#fff" />)}
+            {visible.map((b) => <Icon key={b.id} name={b.icon} size={21 * size} color={tone.fg} />)}
           </View>
         </Glass>
       </View>
@@ -217,14 +223,14 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 8 },
   pill: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', borderRadius: radius.lg, paddingHorizontal: 4, maxWidth: '100%' },
   titlePill: { flexWrap: 'nowrap', flexGrow: 1, flexShrink: 1, flexBasis: 180 },
-  title: { color: '#fff', flex: 1, fontSize: 15, fontWeight: '600', marginRight: 10 },
+  title: { flex: 1, fontSize: 15, fontWeight: '600', marginRight: 10 },
   middle: { ...StyleSheet.absoluteFill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   round: { borderRadius: radius.full, padding: 4 },
   bottom: { position: 'absolute', alignItems: 'center' },
   panel: { width: '100%', borderRadius: radius.lg, paddingVertical: 4, paddingHorizontal: 6 },
   timeline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
-  time: { color: '#fff', fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  time: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-evenly' },
-  one: { position: 'absolute', right: 6, bottom: 4, color: '#fff', fontSize: 11, fontWeight: '800' },
+  one: { position: 'absolute', right: 6, bottom: 4, fontSize: 11, fontWeight: '800' },
   preview: { minHeight: 90, backgroundColor: '#6E7681', borderRadius: radius.md, padding: 14, justifyContent: 'center' },
 });

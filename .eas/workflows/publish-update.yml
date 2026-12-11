@@ -1,0 +1,12 @@
+# Publishes the current JavaScript and assets over the air to the production channel.
+# Manual only: there is no `on` trigger, so it never runs by itself.
+name: Publish production update
+
+jobs:
+  publish_update:
+    type: update
+    environment: production
+    params:
+      platform: android
+      channel: production
+      message: 'Update from main'

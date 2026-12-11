@@ -31,7 +31,8 @@ class DownloadService : Service() {
       intent?.getStringExtra("text") ?: "",
       intent?.getStringExtra("big") ?: "",
       intent?.getIntExtra("percent", -1) ?: -1,
-      true
+      true,
+      intent?.getBooleanExtra("paused", false) ?: false
     )
     try {
       if (Build.VERSION.SDK_INT >= 29) {
@@ -45,8 +46,10 @@ class DownloadService : Service() {
     return START_NOT_STICKY
   }
 
-  // Android 15 limits how long a data-sync service may run. The app asks again on the next update.
+  // Android may time-limit data-sync foreground services. Remove the stale ongoing notice
+  // immediately; the next genuine download update may start a fresh service instance.
   override fun onTimeout(startId: Int, fgsType: Int) {
+    stopForeground(true)
     stopSelf()
   }
 

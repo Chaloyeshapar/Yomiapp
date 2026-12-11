@@ -1,10 +1,12 @@
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
+import { Spinner } from 'panelui-native';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, View } from 'react-native';
+import { Linking, useWindowDimensions, View } from 'react-native';
 
 import { LayoutButton } from '../../components/layout';
-import { Image } from 'expo-image';
+import { Logo } from '../../components/logo';
 import { MediaList } from '../../components/media';
 import { QuickSettings } from '../../components/quick-settings';
 import { TAB_BAR_HEIGHT } from '../../components/tab-bar';
@@ -13,26 +15,36 @@ import { chooseMoreVideos, groupFolders, refreshLibrary, sortFolders, sortVideos
 import { play } from '../../lib/play';
 import { downloadJobsStore, historyStore, playbackStore, prefsStore, setPrefs } from '../../lib/store';
 import type { SortBy, Video } from '../../lib/types';
+import { uiConfig } from '../../lib/ui-config';
 import { useColors } from '../../theme';
 
 const openFolder = (f: { path: string }) => router.push({ pathname: '/folder', params: { path: f.path } });
-const ICON_SIZE = 20;
-const renderHeaderLogo = () => (
-  <View style={{ marginLeft: 16 }}>
-    <Image source={require('../../../assets/images/logo.png')} style={{ width: 34, height: 34, borderRadius: 8 }} />
-  </View>
-);
+const ICON_SIZE = uiConfig.headerIconSize;
+function HeaderLogo() {
+  // Grows a little on wide screens and tablets, and stays tappable-sized on small phones.
+  const { width } = useWindowDimensions();
+  const size = Math.round(Math.min(44, Math.max(30, width * 0.085)));
+  return (
+    <View style={{ marginLeft: 16, width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Logo size={size} />
+    </View>
+  );
+}
+const renderHeaderLogo = () => <HeaderLogo />;
 
 function HeaderActions({ onOpenSettings }: { onOpenSettings: () => void }) {
   const downloading = downloadJobsStore.useSelector((jobs) => jobs.length > 0);
+  const downloadsButton = prefsStore.useSelector((p) => p.downloadsButton);
   return (
-    <View style={{ flexDirection: 'row', paddingRight: 4 }}>
-      <IconButton
-        size={ICON_SIZE}
-        icon={downloading ? 'arrow-down-circle' : 'download-outline'}
-        label={downloading ? 'Downloads, unfinished downloads waiting' : 'Downloads'}
-        onPress={() => router.navigate('/downloads')}
-      />
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 6 }}>
+      {(downloadsButton === 'home' || downloading) && (
+        <IconButton
+          size={ICON_SIZE}
+          icon={downloading ? 'arrow-down-circle' : 'download-outline'}
+          label={downloading ? 'Downloads, unfinished downloads waiting' : 'Downloads'}
+          onPress={() => router.navigate('/downloads')}
+        />
+      )}
       <IconButton size={ICON_SIZE} icon="search" label="Search" onPress={() => router.push('/search')} />
       <LayoutButton area="home" size={ICON_SIZE} />
       <IconButton size={ICON_SIZE} icon="options-outline" label="Quick settings" onPress={onOpenSettings} />
@@ -82,16 +94,17 @@ export default function VideosScreen() {
   const levelFolders = useMemo(() => sortFolders(level.folders, sort), [level, sort]);
   const levelVideos = useMemo(() => sortVideos(level.videos, sort), [level, sort]);
 
+  const appName = Constants.expoConfig?.name ?? 'Videos';
   const openSettings = useCallback(() => setSettings(true), []);
   const headerRight = useCallback(() => <HeaderActions onOpenSettings={openSettings} />, [openSettings]);
   const screenOptions = useMemo(() => ({
-    title: 'Yomi',
+    title: appName,
     headerLeft: renderHeaderLogo,
     headerRight,
-  }), [headerRight]);
+  }), [appName, headerRight]);
 
   let content;
-  if (status === 'loading') content = <ActivityIndicator style={{ flex: 1 }} color={colors.text} />;
+  if (status === 'loading') content = <View className="flex-1 items-center justify-center"><Spinner size="lg" label="Loading videos" /></View>;
   else if (status === 'denied')
     content = (
       <Empty icon="lock-closed" title="Allow access to your videos" detail="Yomi only reads videos, to list and play them.">
@@ -113,23 +126,23 @@ export default function VideosScreen() {
   else if (!videos.length)
     content = (
       <Empty icon="film-outline" title="No videos found"
-        detail={limited ? 'Yomi can only see the videos you picked for it.' : error || 'Videos on your phone and SD card appear here. Downloaded videos are under Downloads.'}>
+        detail={limited ? `${appName} can only see the videos you picked for it.` : error || 'Videos on your phone and SD card appear here. Downloaded videos are under Downloads.'}>
         {limited && <Button label="Allow more videos" onPress={() => void chooseMoreVideos()} />}
         <Button label="Scan again" quiet={limited} onPress={() => void refreshLibrary(true)} />
         <Button label="Open app settings" quiet onPress={() => void Linking.openSettings()} />
       </Empty>
     );
-  else if (viewMode === 'videos') content = <MediaList area="home" videos={sorted} bottomSpace={180} />;
-  else content = <MediaList area="home" bottomSpace={180} folders={levelFolders} videos={levelVideos} onOpenFolder={openFolder} />;
+  else if (viewMode === 'videos') content = <MediaList area="home" videos={sorted} bottomSpace={uiConfig.listBottomPadding} />;
+  else content = <MediaList area="home" bottomSpace={uiConfig.listBottomPadding} folders={levelFolders} videos={levelVideos} onOpenFolder={openFolder} />;
 
   return (
     <View style={{ flex: 1 }}>
       <Tabs.Screen options={screenOptions} />
       {limited && videos.length > 0 && (
-        <Row icon="eye" iconColor="#FF9F0A" title="Showing only the videos you picked" subtitle="Tap to allow more" onPress={() => void chooseMoreVideos()} />
+        <Row icon="eye" iconColor={colors.warning} title="Showing only the videos you picked" subtitle="Tap to allow more" onPress={() => void chooseMoreVideos()} />
       )}
       {content}
-      <ResumeFab videos={videos} sortBy={sortBy} ascending={ascending} />
+      {uiConfig.showFloatingResumeFab && <ResumeFab videos={videos} sortBy={sortBy} ascending={ascending} />}
       <QuickSettings visible={settings} onClose={() => setSettings(false)} />
     </View>
   );

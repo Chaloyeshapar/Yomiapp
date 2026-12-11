@@ -1,14 +1,16 @@
 import { BlurTargetView } from 'expo-blur';
+import { AnimatedPressable } from 'panelui-native';
 import { createRef, useSyncExternalStore, type ComponentRef, type ReactNode, type RefObject } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { prefsStore } from '../lib/store';
+import { uiConfig } from '../lib/ui-config';
 import { radius, useColors } from '../theme';
 import { Glass } from './glass';
 import { Icon, type IconName } from './ui';
 
-export const TAB_BAR_HEIGHT = 62;
+export const TAB_BAR_HEIGHT = uiConfig.tabBarHeight;
 
 export type TabInfo = { name: string; title: string; icon: IconName; activeIcon: IconName };
 
@@ -54,7 +56,7 @@ export function GlassTabBar({ tabs, current, onSelect }: {
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const liquidGlass = prefsStore.useSelector((p) => p.liquidGlass);
+  const liquidGlass = prefsStore.useSelector((p) => p.liquidGlass) && uiConfig.enableNativeGlassBlur;
   useSyncExternalStore(subscribe, () => version);
   // Android 11 and older cannot blur cheaply.
   const canBlur = liquidGlass && (Platform.OS !== 'android' || Number(Platform.Version) >= 31);
@@ -62,21 +64,34 @@ export function GlassTabBar({ tabs, current, onSelect }: {
 
   return (
     <View pointerEvents="box-none" style={[styles.root, { bottom: insets.bottom + 8 }]}>
-      <Glass blurTarget={target} blurKey={target ? current : 'plain'} style={styles.bar}>
+      <Glass
+        blurTarget={target}
+        blurKey={target ? current : 'plain'}
+        style={[
+          styles.bar,
+          !liquidGlass && {
+            shadowColor: '#000',
+            shadowOpacity: colors.dark ? 0.32 : 0.08,
+            shadowRadius: 16,
+            shadowOffset: { width: 0, height: 6 },
+            elevation: 8,
+          },
+        ]}>
         {tabs.map((tab) => {
           const active = tab.name === current;
           const color = active ? colors.primary : colors.muted;
           return (
-            <Pressable
+            <AnimatedPressable
               key={tab.name}
+              pressScale={uiConfig.enableMotionAnimations ? 0.94 : 1}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={tab.title}
               onPress={() => onSelect(tab.name)}
               style={[styles.tab, active && { backgroundColor: colors.fill }]}>
-              <Icon name={active ? tab.activeIcon : tab.icon} color={color} size={22} />
-              <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: '600' }}>{tab.title}</Text>
-            </Pressable>
+              <Icon name={active ? tab.activeIcon : tab.icon} color={color} size={21} />
+              <Text numberOfLines={1} style={{ color, fontSize: 10, fontWeight: active ? '700' : '500' }}>{tab.title}</Text>
+            </AnimatedPressable>
           );
         })}
       </Glass>
@@ -86,6 +101,6 @@ export function GlassTabBar({ tabs, current, onSelect }: {
 
 const styles = StyleSheet.create({
   root: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 16 },
-  bar: { flexDirection: 'row', height: TAB_BAR_HEIGHT, width: '100%', maxWidth: 440, borderRadius: radius.full, padding: 4 },
+  bar: { flexDirection: 'row', height: TAB_BAR_HEIGHT, width: '100%', maxWidth: uiConfig.tabBarMaxWidth, borderRadius: radius.full, padding: 4 },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: radius.full },
 });

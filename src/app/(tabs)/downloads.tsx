@@ -1,10 +1,12 @@
 import { router } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
+import { Progress } from 'panelui-native';
 import { useMemo, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { Card, Cards, LayoutButton, useColumns } from '../../components/layout';
 import { Button, Empty, Field, Group, IconButton, Row, SectionTitle, Sheet } from '../../components/ui';
+import { showAlert } from '../../lib/dialog';
 import {
   cancelDownload, needsPassword, pauseDownload, percentOf, resumeDownload, unlockSharedDownload, useDownloadProgress,
 } from '../../lib/downloads';
@@ -34,9 +36,9 @@ function JobRow({ job, bytes, progress, onPassword }: { job: DownloadJob; bytes:
   const subtitle = `${label[job.status]} · ${percent}% · ${sizeLabel(job.size)} total · ${sizeLabel(remaining)} left${transfer}${job.error ? ` · ${job.error}` : ''}`;
 
   const cancel = () =>
-    Alert.alert('Cancel download?', `${job.name}\n\nThe part already downloaded is deleted.`, [
+    showAlert('Delete download?', `${job.name}\n\nThe part already downloaded is deleted.`, [
       { text: 'Keep', style: 'cancel' },
-      { text: 'Cancel download', style: 'destructive', onPress: () => cancelDownload(job.uri) },
+      { text: 'Delete', style: 'destructive', onPress: () => cancelDownload(job.uri) },
     ]);
 
   return (
@@ -57,9 +59,7 @@ function JobRow({ job, bytes, progress, onPassword }: { job: DownloadJob; bytes:
           </View>
         }
       />
-      <View style={{ height: 3, marginHorizontal: 16, marginBottom: 8, borderRadius: 2, backgroundColor: colors.fill }}>
-        <View style={{ width: `${percent}%`, height: 3, borderRadius: 2, backgroundColor: colors.primary }} />
-      </View>
+      <Progress size="sm" value={percent} className="mx-4 mb-2" />
     </View>
   );
 }
@@ -75,14 +75,14 @@ function Password({ job, onClose }: { job: DownloadJob; onClose: () => void }) {
       await unlockSharedDownload(password, job.uri);
       onClose();
     } catch (error) {
-      Alert.alert('Could not resume', error instanceof Error ? error.message : String(error));
+      showAlert('Could not resume', error instanceof Error ? error.message : String(error));
       setBusy(false);
     }
   };
 
   return (
     <Sheet visible title="Shared storage password" onClose={onClose}>
-      <Field label="Password" secureTextEntry keyboardType="number-pad" value={password} onChangeText={setPassword} onSubmitEditing={submit} editable={!busy} autoFocus />
+      <Field label="Password" secureTextEntry value={password} onChangeText={setPassword} onSubmitEditing={submit} editable={!busy} autoFocus />
       <View style={{ padding: 16 }}>
         <Button label={busy ? 'Checking…' : 'Resume download'} onPress={() => void submit()} />
       </View>
@@ -118,23 +118,23 @@ export default function DownloadsScreen() {
   const free = useMemo(() => (missing ? 0 : freeSpace(location)), [location, missing, downloads.length, storageLocation]);
 
   const forget = (download: R2Download) =>
-    Alert.alert('Delete download?', download.name, [
+    showAlert('Delete download?', download.name, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
         onPress: () =>
           void removeDownload(download)
             .then((galleryRemoved) => {
-              if (!galleryRemoved) Alert.alert('Offline copy deleted', 'The Gallery copy could not be removed and may still be there.');
+              if (!galleryRemoved) showAlert('Offline copy deleted', 'The Gallery copy could not be removed and may still be there.');
             })
-            .catch((error) => Alert.alert('Could not delete download', String(error?.message ?? error))),
+            .catch((error) => showAlert('Could not delete download', String(error?.message ?? error))),
       },
     ]);
 
   // r2:// addresses share resume positions with streaming the same video.
   const open = (index: number) => {
     if (locationOf(downloads[index].uri) === 'sd' && !sdCard()) {
-      Alert.alert('SD card not found', 'This video is on the SD card. Insert it to play offline.');
+      showAlert('SD card not found', 'This video is on the SD card. Insert it to play offline.');
       return;
     }
     play(downloads.map((d) => ({ uri: r2Uri(d.storageId, d.key), title: d.name })), index);
@@ -154,7 +154,7 @@ export default function DownloadsScreen() {
         }}
       />
       <Group>
-        <Row chevron icon="save" iconColor="#8E8E93" title={`Saving to ${locationName(location)}`}
+        <Row chevron icon="save" iconColor={colors.muted} title={`Saving to ${locationName(location)}`}
           subtitle={missing ? 'SD card not found' : `${formatSize(free)} free`}
           onPress={() => router.push({ pathname: '/settings/[section]', params: { section: 'network' } })} />
       </Group>

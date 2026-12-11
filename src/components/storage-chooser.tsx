@@ -1,16 +1,15 @@
+import { Text } from 'panelui-native';
 import { useState } from 'react';
-import { Alert, Text } from 'react-native';
 
+import { showAlert } from '../lib/dialog';
 import { moveDownloads } from '../lib/downloads';
 import { formatSize } from '../lib/format';
 import { freeSpace, locationName, locationOf, sdCard, storageModuleAvailable, type StorageLocation } from '../lib/storage';
 import { prefsStore, r2DownloadsStore, setPrefs } from '../lib/store';
-import { useColors } from '../theme';
 import { Group, Row } from './ui';
 
 /** Settings: keep downloads inside the phone or on the SD card. */
 export function StorageChooser() {
-  const colors = useColors();
   const chosen = prefsStore.use().storageLocation === 'sd' ? 'sd' : 'internal';
   const downloads = r2DownloadsStore.use();
   const [moving, setMoving] = useState(false);
@@ -22,7 +21,7 @@ export function StorageChooser() {
     setMoving(true);
     try {
       const { moved, failed } = await moveDownloads(to);
-      Alert.alert(
+      showAlert(
         failed ? 'Some downloads were not moved' : 'Downloads moved',
         `${moved} moved to ${locationName(to)}.${failed ? ` ${failed} stayed where they were: check the free space and the SD card.` : ''}`,
       );
@@ -32,7 +31,7 @@ export function StorageChooser() {
   };
 
   const offerMove = (to: StorageLocation) =>
-    Alert.alert('Move downloads too?', `Move your finished downloads to ${locationName(to)}. Keep Yomi open until it finishes.`, [
+    showAlert('Move downloads too?', `Move your finished downloads to ${locationName(to)}. Keep Yomi open until it finishes.`, [
       { text: 'Keep where they are', style: 'cancel' },
       { text: 'Move', onPress: () => void move(to) },
     ]);
@@ -40,7 +39,7 @@ export function StorageChooser() {
   const choose = (location: StorageLocation) => {
     if (moving || location === chosen) return;
     if (location === 'sd' && !card) {
-      Alert.alert('No SD card found', storageModuleAvailable() ? 'Insert an SD card and open this screen again.' : 'Install the latest Yomi app to use an SD card.');
+      showAlert('No SD card found', storageModuleAvailable() ? 'Insert an SD card and open this screen again.' : 'Install the latest Yomi app to use an SD card.');
       return;
     }
     setPrefs({ storageLocation: location });
@@ -66,7 +65,7 @@ export function StorageChooser() {
           <Row icon="swap-horizontal" title={moving ? 'Moving…' : `Move ${elsewhere.length} download${elsewhere.length === 1 ? '' : 's'} here`} onPress={() => offerMove(chosen)} />
         )}
       </Group>
-      <Text style={{ color: colors.muted, fontSize: 12, paddingHorizontal: 32, paddingTop: 8 }}>
+      <Text size="xs" muted className="px-8 pt-2">
         App settings, playlists, passwords and the small thumbnails stay in internal storage. Uninstalling Yomi deletes its files on the SD card too.
       </Text>
     </>

@@ -1,32 +1,38 @@
 /**
- * Mirrors the download queue in Android's notification area: file name, size, what is left
- * and the speed. While a download runs, a small service keeps the app alive so it carries
- * on when Yomi is left. Nothing here writes to disk.
+ * Mirrors real downloader state in Android's notification area.
+ *
+ * Progress is coalesced to one update per second. Terminal notices are driven by
+ * explicit downloader events, never inferred from a later store snapshot.
+ *
+ * Nothing here may wait on a timer to happen: Android pauses React Native's timers once
+ * Yomi leaves the screen, while the download and its events carry on.
  */
 import { requireOptionalNativeModule } from 'expo';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
-import { downloadNotificationText } from './download-notification-text';
-import { downloadProgressSnapshot, subscribeDownloadProgress } from './downloads';
-import { downloadJobsStore, prefsStore, r2DownloadsStore } from './store';
+import { downloadNotificationText, pausedNotificationText } from './download-notification-text';
+import { subscribeDownloadEvents } from './download-events';
+import { downloadProgressSnapshot, pauseDownload, resumeDownload, subscribeDownloadProgress } from './downloads';
+import { downloadJobsStore, prefsStore } from './store';
+import { createThrottle } from './throttle';
 
 type Native = {
-  showDownload(title: string, text: string, big: string, percent: number): void;
+  showDownload(title: string, text: string, big: string, percent: number, paused?: boolean): void;
+  addListener(event: 'onDownloadAction', listener: (event: { action: string }) => void): { remove(): void };
   clearDownload(): void;
-  showDownloadResult(title: string, text: string): void;
+  showDownloadResult(tag: string, title: string, text: string): void;
 };
 
 const native = Platform.OS === 'android' ? requireOptionalNativeModule<Native>('YomiStorage') : null;
-/** A notification at most this often: the native progress callback is much faster. */
+/** Limit system-notification updates; the downloader itself keeps its own real-time byte counters. */
 const INTERVAL_MS = 1000;
 
 let started = false;
 let showing = false;
 let asked = false;
-let lastRun = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
-/** Downloads seen running, so their end can be reported. */
-const seen = new Map<string, { name: string; storageId: string; key: string; since: number }>();
+let shownAt = 0;
+/** The download the person paused from the notification or the app, while Yomi is open. */
+let pausedUri: string | null = null;
 
 async function allowNotifications() {
   if (asked || Platform.OS !== 'android' || Number(Platform.Version) < 33) return;
@@ -34,80 +40,170 @@ async function allowNotifications() {
   try {
     await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as never);
   } catch {
-    // Without it the download still works, just without a notification.
+    // Downloads must continue even when notification permission cannot be requested.
   }
 }
 
 function stop() {
-  if (!showing) return;
+  // Also clear on a fresh JS runtime: the native service may have outlived a
+  // React reload even though this module's in-memory 'showing' flag did not.
   showing = false;
   try {
     native?.clearDownload();
   } catch {
-    // The notice is only a convenience.
+    // Notifications must never interrupt the downloader.
   }
 }
 
+/**
+ * Builds from before the Pause button take four arguments and reject five. An update can reach
+ * those builds, so fall back to the old call instead of losing the notification.
+ */
+let knowsPause = true;
+function show(title: string, text: string, big: string, percent: number, paused: boolean): boolean {
+  if (!native) return false;
+  if (knowsPause) {
+    try {
+      native.showDownload(title, text, big, percent, paused);
+      return true;
+    } catch {
+      knowsPause = false;
+    }
+  }
+  if (paused) return false;
+  native.showDownload(title, text, big, percent);
+  return true;
+}
+
+function ensureShowing() {
+  if (showing) return;
+  showing = true;
+  shownAt = Date.now();
+  void allowNotifications();
+}
+
 function update() {
-  lastRun = Date.now();
   if (!native || !prefsStore.get().downloadNotification) {
     stop();
     return;
   }
+
   try {
     const jobs = downloadJobsStore.get();
-    const downloads = r2DownloadsStore.get();
-
-    // Report downloads that have ended since the last update.
-    for (const [uri, info] of [...seen]) {
-      const job = jobs.find((item) => item.uri === uri);
-      if (job?.status === 'failed') {
-        native.showDownloadResult('Download failed', `${info.name}${job.error ? ` · ${job.error}` : ''}`);
-        seen.delete(uri);
-      } else if (!job) {
-        if (downloads.some((item) => item.storageId === info.storageId && item.key === info.key && item.downloadedAt >= info.since)) {
-          native.showDownloadResult('Download complete', info.name);
-        }
-        // Not in the finished list either: it was cancelled.
-        seen.delete(uri);
-      } else if (job.status === 'paused') {
-        seen.delete(uri);
-      }
-    }
-
     const active = jobs.find((item) => item.status === 'active');
     if (!active) {
-      stop();
+      // Between two queued files the service stays up: Android does not let a
+      // background app start it again.
+      if (showing && jobs.some((item) => item.status === 'queued')) return;
+      // A paused download keeps its notification, with a Resume button.
+      const paused = pausedUri ? jobs.find((item) => item.uri === pausedUri && item.status === 'paused') : undefined;
+      if (paused) {
+        ensureShowing();
+        const text = pausedNotificationText(paused, downloadProgressSnapshot()[paused.uri]?.bytes ?? 0);
+        // Older builds cannot show a paused notice: remove the stale one.
+        if (!show(text.title, text.text, text.big, text.percent, true)) stop();
+        return;
+      }
+      pausedUri = null;
+      // Android crashes an app that stops a service it has only just asked to start.
+      if (showing && Date.now() - shownAt < INTERVAL_MS) throttle.request();
+      else stop();
       return;
     }
-    if (!seen.has(active.uri)) seen.set(active.uri, { name: active.name, storageId: active.storageId, key: active.key, since: Date.now() - 1000 });
-    if (!showing) void allowNotifications();
+
+    ensureShowing();
 
     const metrics = downloadProgressSnapshot()[active.uri];
     const waiting = jobs.filter((item) => item.status === 'queued').length;
     const { title, text, big, percent } = downloadNotificationText(
-      active, metrics?.bytes ?? 0, metrics?.bytesPerSecond ?? 0, metrics?.secondsRemaining ?? null, waiting, metrics?.stalled ?? false,
+      active,
+      metrics?.bytes ?? 0,
+      metrics?.bytesPerSecond ?? 0,
+      metrics?.secondsRemaining ?? null,
+      waiting,
+      metrics?.stalled ?? false,
     );
-    native.showDownload(title, text, big, percent);
-    showing = true;
+    show(title, text, big, percent, false);
   } catch {
-    // Never let a notification problem touch a download.
+    // A system-notification failure must not alter download state.
   }
 }
 
-function schedule() {
-  if (timer) return;
-  timer = setTimeout(() => {
-    timer = undefined;
-    update();
-  }, Math.max(0, INTERVAL_MS - (Date.now() - lastRun)));
+const throttle = createThrottle(update, INTERVAL_MS);
+
+function showTerminalResult(tag: string, title: string, text: string) {
+  if (!native || !prefsStore.get().downloadNotification) return;
+  try {
+    native.showDownloadResult(tag, title, text);
+  } catch {
+    // The saved file and its final state remain authoritative if Android rejects a notice.
+  }
 }
 
 export function startDownloadNotifications() {
   if (started || !native) return;
   started = true;
-  subscribeDownloadProgress(schedule);
-  downloadJobsStore.subscribe(schedule);
-  prefsStore.subscribe(schedule);
-  schedule();
+
+  subscribeDownloadProgress(throttle.request);
+  downloadJobsStore.subscribe(throttle.request);
+  prefsStore.subscribe(throttle.request);
+  // Whatever happened while Yomi was away, the notice matches it on return.
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') throttle.flush();
+  });
+
+  // The Pause and Resume buttons on the notification.
+  try {
+    native.addListener('onDownloadAction', ({ action }) => {
+      const jobs = downloadJobsStore.get();
+      if (action === 'pause') {
+        const active = jobs.find((item) => item.status === 'active');
+        if (active) pauseDownload(active.uri);
+      } else if (action === 'resume' && pausedUri) {
+        const uri = pausedUri;
+        pausedUri = null;
+        resumeDownload(uri);
+        throttle.flush();
+      }
+    });
+  } catch {
+    // Builds from before the Pause button have no such event.
+  }
+
+  // Gopeed's notification controller listens to task terminal events. Use the same
+  // principle here: a result is emitted only by the downloader's actual state transition.
+  subscribeDownloadEvents((event) => {
+    switch (event.type) {
+      case 'completed':
+        showTerminalResult(event.job.uri, 'Download complete', event.job.name);
+        // At once: the progress notice must not outlive the download.
+        throttle.flush();
+        break;
+      case 'failed':
+        showTerminalResult(
+          event.job.uri,
+          'Download failed',
+          event.error ? `${event.job.name} · ${event.error}` : event.job.name,
+        );
+        throttle.flush();
+        break;
+      case 'paused':
+        pausedUri = event.uri;
+        throttle.flush();
+        break;
+      case 'cancelled':
+        if (pausedUri === event.uri) pausedUri = null;
+        throttle.flush();
+        break;
+      case 'started':
+        if (pausedUri === event.job.uri) pausedUri = null;
+        throttle.request();
+        break;
+      case 'progress':
+        throttle.request();
+        break;
+    }
+  });
+
+  throttle.request();
 }

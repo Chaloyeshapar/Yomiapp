@@ -4,6 +4,8 @@ import { ScrollView } from 'react-native';
 
 import { Group, Row } from '../../components/ui';
 import { play } from '../../lib/play';
+import { useColors } from '../../theme';
+import { useNoticeSpace } from '../../lib/notice-space';
 
 async function openFile() {
   // Not copied to the cache: videos can be many gigabytes.
@@ -12,12 +14,15 @@ async function openFile() {
 }
 
 export default function MoreScreen() {
+  const noticeSpace = useNoticeSpace();
+  const colors = useColors();
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 120 + noticeSpace }}>
       <Group>
         <Row chevron icon="folder-open-outline" title="Open file" subtitle="Pick a video with the system file picker" onPress={openFile} />
-        <Row chevron icon="time" iconColor="#FE9B57" title="Watch history" onPress={() => router.push('/history')} />
-        <Row chevron icon="settings-outline" iconColor="#8E8E93" title="Settings" onPress={() => router.push('/settings')} />
+        <Row chevron icon="time" iconColor={colors.warning} title="Watch history" onPress={() => router.push('/history')} />
+        <Row chevron icon="time-outline" iconColor={colors.primary} title="Reminders" subtitle="Notify me at a set time" onPress={() => router.push('/reminders')} />
+        <Row chevron icon="settings-outline" iconColor={colors.muted} title="Settings" onPress={() => router.push('/settings')} />
       </Group>
     </ScrollView>
   );

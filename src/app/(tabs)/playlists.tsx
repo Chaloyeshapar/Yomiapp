@@ -7,8 +7,10 @@ import { Card, Cards, LayoutButton, useColumns } from '../../components/layout';
 import { TAB_BAR_HEIGHT } from '../../components/tab-bar';
 import { Empty, Fab, Group, Prompt, Row } from '../../components/ui';
 import { createPlaylist, playlistStore } from '../../lib/store';
+import { useNoticeSpace } from '../../lib/notice-space';
 
 export default function PlaylistsScreen() {
+  const noticeSpace = useNoticeSpace();
   const playlists = playlistStore.use();
   const [creating, setCreating] = useState(false);
   const columns = useColumns('playlists');
@@ -17,7 +19,7 @@ export default function PlaylistsScreen() {
     <View style={{ flex: 1 }}>
       <Tabs.Screen options={{ headerRight: () => <View style={{ paddingRight: 4 }}><LayoutButton area="playlists" /></View> }} />
       {playlists.length ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: 180 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: 180 + noticeSpace }}>
           {columns > 1 ? (
             <Cards>
               {playlists.map((p) => (

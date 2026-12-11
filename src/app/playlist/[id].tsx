@@ -1,17 +1,20 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Platform, View } from 'react-native';
+import { FlatList, Platform, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../../components/layout';
 import { Empty, Fab, IconButton, Prompt, Row } from '../../components/ui';
+import { showAlert } from '../../lib/dialog';
 import { formatTime } from '../../lib/format';
 import { play } from '../../lib/play';
 import { playlistStore } from '../../lib/store';
 import type { PlayItem, Playlist } from '../../lib/types';
+import { useNoticeSpace } from '../../lib/notice-space';
 
 const keyExtractor = (item: PlayItem) => item.uri;
 
 export default function PlaylistScreen() {
+  const noticeSpace = useNoticeSpace();
   const { id } = useLocalSearchParams<{ id: string }>();
   const playlist = playlistStore.use().find((p) => p.id === id);
   const [renaming, setRenaming] = useState(false);
@@ -29,7 +32,7 @@ export default function PlaylistScreen() {
   }, [playlist, change]);
 
   const destroy = () =>
-    Alert.alert('Delete playlist?', 'Your video files are not touched.', [
+    showAlert('Delete playlist?', 'Your video files are not touched.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => { router.back(); playlistStore.set((l) => l.filter((p) => p.id !== id)); } },
     ]);
@@ -73,12 +76,13 @@ export default function PlaylistScreen() {
           key={columns}
           numColumns={columns}
           data={playlist.items}
+          showsVerticalScrollIndicator={false}
           initialNumToRender={12}
           maxToRenderPerBatch={8}
           windowSize={5}
           removeClippedSubviews={Platform.OS === 'android'}
           keyExtractor={keyExtractor}
-          contentContainerStyle={{ paddingBottom: 96, paddingHorizontal: columns > 1 ? 6 : 0 }}
+          contentContainerStyle={{ paddingBottom: 96 + noticeSpace, paddingHorizontal: columns > 1 ? 6 : 0 }}
           renderItem={renderItem}
         />
       ) : (

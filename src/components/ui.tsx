@@ -1,20 +1,60 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Children, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
-  Animated, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput,
-  useWindowDimensions, View, type StyleProp, type TextInputProps, type ViewStyle,
+  AnimatedPressable,
+  BottomSheet,
+  Button as PanelButton,
+  Chip as PanelChip,
+  EmptyState,
+  Fab as PanelFab,
+  Frame,
+  Input,
+  Separator,
+  Switch,
+  Text as PanelText,
+} from 'panelui-native';
+import {
+  Children, createContext, memo, useCallback, useContext, useEffect, useRef, useState,
+  type ComponentProps, type ComponentRef, type ReactNode,
+} from 'react';
+import {
+  Keyboard, Platform, TextInput, useWindowDimensions, View,
+  type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { parse, SvgAst } from 'react-native-svg';
 
-import { radius, spacing, useColors } from '../theme';
-import { Glass } from './glass';
+import { reconcileText } from '../lib/controlled-text';
+import { handIcons } from '../lib/hand-icons';
+import { prefsStore } from '../lib/store';
+import { uiConfig } from '../lib/ui-config';
+import { useKeyboardHeight } from '../lib/use-keyboard-height';
+import { useColors } from '../theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
-export function Icon({ name, size = 24, color }: { name: IconName; size?: number; color?: string }) {
-  const colors = useColors();
-  return <Ionicons name={name} size={size} color={color ?? colors.text} />;
+/** Icons in either style: hand-drawn (the default) or the classic outline set. */
+// Each icon is read once per colour, then reused: lists draw hundreds of them while scrolling.
+const iconShapes = new Map<string, ReturnType<typeof parse>>();
+
+function handShape(name: string, tint: string) {
+  const key = `${name}|${tint}`;
+  let shape = iconShapes.get(key);
+  if (shape === undefined) {
+    const body = handIcons[name]?.replaceAll('currentColor', tint);
+    shape = body ? parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${body}</svg>`) : null;
+    iconShapes.set(key, shape);
+  }
+  return shape;
 }
+
+export const Icon = memo(function Icon({ name, size = 24, color }: { name: IconName; size?: number; color?: string }) {
+  const colors = useColors();
+  const style = prefsStore.useSelector((p) => p.iconStyle);
+  const tint = color ?? colors.text;
+  const shape = style === 'hand' ? handShape(name, tint) : null;
+  if (!shape) return <Ionicons name={name} size={size} color={tint} />;
+  return <SvgAst ast={shape} override={{ width: size, height: size }} />;
+});
 
 export function IconButton({ icon, label, onPress, color, size = 22, style, disabled }: {
   icon: IconName; label: string; onPress: () => void; color?: string; size?: number;
@@ -23,20 +63,20 @@ export function IconButton({ icon, label, onPress, color, size = 22, style, disa
   const colors = useColors();
   const box = size * 2;
   return (
-    <Pressable
+    <AnimatedPressable
+      pressScale={uiConfig.enableMotionAnimations ? 0.92 : 1}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       hitSlop={Math.max(0, (44 - box) / 2)}
-      style={({ pressed }) => [
-        { width: box, height: box, alignItems: 'center', justifyContent: 'center' },
+      style={[
+        { width: box, height: box, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1 },
         style,
-        { opacity: disabled ? 0.35 : pressed ? 0.5 : 1 },
       ]}>
       <Icon name={icon} size={size} color={color ?? colors.primary} />
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 
@@ -46,142 +86,203 @@ export function Row({ icon, iconColor, title, subtitle, right, onPress, onLongPr
 }) {
   const colors = useColors();
   return (
-    <Pressable
+    <Frame.Row
       onPress={onPress}
       onLongPress={onLongPress}
+      chevron={chevron}
       accessibilityState={{ selected }}
-      style={({ pressed }) => [styles.row, (selected || (pressed && !!onPress)) && { backgroundColor: colors.fill }]}>
-      {left ??
-        (icon ? (
-          <View style={[styles.iconTile, { backgroundColor: colors.fill }]}>
+      className={selected ? 'bg-accent' : undefined}>
+      {left ? (
+        <Frame.Media>{left}</Frame.Media>
+      ) : icon ? (
+        <Frame.Media>
+          <View className="h-8 w-8 items-center justify-center rounded-lg bg-muted">
             <Icon name={icon} size={18} color={iconColor ?? colors.primary} />
           </View>
-        ) : null)}
-      <View style={{ flex: 1 }}>
-        <Text numberOfLines={2} style={{ color: colors.text, fontSize: 16 }}>{title}</Text>
-        {subtitle ? <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>{subtitle}</Text> : null}
-      </View>
-      {right}
-      {chevron && <Icon name="chevron-forward" size={18} color={colors.muted} />}
-    </Pressable>
+        </Frame.Media>
+      ) : null}
+      <Frame.Content>
+        <Frame.Title numberOfLines={2} className="text-[15px]">{title}</Frame.Title>
+        {subtitle ? <Frame.Description numberOfLines={2}>{subtitle}</Frame.Description> : null}
+      </Frame.Content>
+      {right ? <Frame.Actions>{right}</Frame.Actions> : null}
+    </Frame.Row>
   );
 }
 
-/** An iOS inset grouped section. */
+/** A grouped section styled with PanelUI Frame. */
 export function Group({ title, children }: { title?: string; children: ReactNode }) {
-  const colors = useColors();
   const items = Children.toArray(children);
   if (!items.length) return null;
   return (
-    <View style={{ paddingHorizontal: spacing.md, paddingTop: title ? 0 : spacing.md }}>
-      {title ? <SectionTitle>{title}</SectionTitle> : null}
-      <View style={[styles.group, { backgroundColor: colors.surface }, !colors.dark && { borderWidth: 1, borderColor: colors.border }]}>
-        {items.map((child, i) => (
-          <View key={i}>
-            {i > 0 && <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: spacing.md }} />}
-            {child}
-          </View>
-        ))}
-      </View>
+    <View className={title ? 'px-4 pt-3' : 'px-4 pt-4'}>
+      <Frame variant="default">
+        {title ? (
+          <Frame.Header>
+            <Frame.Title>{title}</Frame.Title>
+          </Frame.Header>
+        ) : null}
+        <Frame.Panel dividers={false} className={!title ? 'rounded-t-none border-t-0' : undefined}>
+          {items.map((child, i) => (
+            <View key={i}>
+              {i > 0 && <Separator />}
+              {child}
+            </View>
+          ))}
+        </Frame.Panel>
+      </Frame>
     </View>
   );
 }
 
 export function Toggle({ value, onChange, label }: { value: boolean; onChange: () => void; label: string }) {
-  const colors = useColors();
-  const [position] = useState(() => new Animated.Value(value ? 1 : 0));
-  useEffect(() => {
-    Animated.spring(position, { toValue: value ? 1 : 0, useNativeDriver: true, bounciness: 4, speed: 20 }).start();
-  }, [value, position]);
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
-      onPress={onChange}
-      hitSlop={8}
-      style={[styles.track, { backgroundColor: value ? colors.primary : colors.fill }]}>
-      <Animated.View style={[styles.knob, { transform: [{ translateX: position.interpolate({ inputRange: [0, 1], outputRange: [0, 20] }) }] }]} />
-    </Pressable>
-  );
+  return <Switch value={value} onValueChange={() => onChange()} label={label} />;
 }
 
 export function SectionTitle({ children }: { children: string }) {
-  const colors = useColors();
-  return <Text style={[styles.section, { color: colors.muted }]}>{children}</Text>;
+  return (
+    <PanelText size="xs" weight="medium" muted className="px-4 pb-2 pt-5 uppercase tracking-wider">
+      {children}
+    </PanelText>
+  );
 }
 
 export function Chip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
-  const colors = useColors();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.chip, { backgroundColor: active ? colors.primary : colors.fill }]}>
-      <Text style={{ color: active ? colors.onPrimary : colors.text, fontSize: 14, fontWeight: '500' }}>{label}</Text>
-    </Pressable>
+    <PanelChip
+      selected={active}
+      size="lg"
+      className={active ? 'border-primary bg-primary' : undefined}
+      labelClassName={active ? 'text-primary-foreground' : undefined}
+      onPress={onPress}>
+      {label}
+    </PanelChip>
   );
 }
 
 export function Button({ label, onPress, quiet }: { label: string; onPress: () => void; quiet?: boolean }) {
-  const colors = useColors();
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: quiet ? colors.fill : colors.primary, opacity: pressed ? 0.7 : 1 }]}>
-      <Text style={{ color: quiet ? colors.text : colors.onPrimary, fontWeight: '600', fontSize: 16 }}>{label}</Text>
-    </Pressable>
+    <PanelButton variant={quiet ? 'secondary' : 'primary'} onPress={onPress}>
+      {label}
+    </PanelButton>
   );
 }
 
 export function Empty({ icon, title, detail, children }: { icon: IconName; title: string; detail?: string; children?: ReactNode }) {
   const colors = useColors();
   return (
-    <View style={styles.empty}>
-      <Icon name={icon} size={56} color={colors.muted} />
-      <Text style={{ color: colors.text, fontSize: 20, fontWeight: '700', textAlign: 'center' }}>{title}</Text>
-      {detail ? <Text style={{ color: colors.muted, textAlign: 'center', fontSize: 15 }}>{detail}</Text> : null}
-      {children}
-    </View>
+    <EmptyState>
+      <EmptyState.Header>
+        <EmptyState.Media variant="icon">
+          <Icon name={icon} size={22} color={colors.text} />
+        </EmptyState.Media>
+        <EmptyState.Title>{title}</EmptyState.Title>
+        {detail ? <EmptyState.Description>{detail}</EmptyState.Description> : null}
+      </EmptyState.Header>
+      {children ? <EmptyState.Content>{children}</EmptyState.Content> : null}
+    </EmptyState>
   );
 }
+
+/** Lets a field tell the sheet around it to scroll the field into view. */
+const SheetContext = createContext<{ reveal: () => void } | null>(null);
+
+/** How long a sheet takes to slide up; the keyboard will not open for a field still moving. */
+const SHEET_SETTLE_MS = 350;
 
 export function Sheet({ visible, title, onClose, children }: {
   visible: boolean; title: string; onClose: () => void; children: ReactNode;
 }) {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
+  const { height: screenHeight } = useWindowDimensions();
+  const keyboard = useKeyboardHeight();
+  // Android reports the keyboard without the navigation bar underneath it.
+  const lift = visible && keyboard > 0 ? keyboard + (Platform.OS === 'android' ? insets.bottom : 0) : 0;
+  const scroll = useRef<ComponentRef<typeof BottomSheet.Body>>(null);
+  const content = useRef<ComponentRef<typeof View>>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const reveal = useCallback(() => {
+    clearTimeout(timer.current);
+    // After the sheet has been laid out at its new height.
+    timer.current = setTimeout(() => {
+      const input = TextInput.State.currentlyFocusedInput?.();
+      if (!input || !content.current) return;
+      input.measureLayout(
+        content.current,
+        (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 16), animated: true }),
+        () => {},
+      );
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    if (lift) reveal();
+  }, [lift, reveal]);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    Keyboard.dismiss();
+  }, []);
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
-      <KeyboardAvoidingView behavior="padding" style={styles.sheetRoot}>
-        <Pressable accessibilityLabel="Close" style={styles.backdrop} onPress={onClose} />
-        <Glass style={[styles.sheet, { maxHeight: height * 0.85, paddingBottom: insets.bottom + 12 }]}>
-          <View style={[styles.grabber, { backgroundColor: colors.fill }]} />
-          <Text style={[styles.sheetTitle, { color: colors.text }]}>{title}</Text>
-          <ScrollView keyboardShouldPersistTaps="handled">{children}</ScrollView>
-        </Glass>
-      </KeyboardAvoidingView>
-    </Modal>
+    <BottomSheet open={visible} onOpenChange={(open) => { if (!open) { Keyboard.dismiss(); onClose(); } }}>
+      <BottomSheet.Content
+        className="px-0"
+        // Sits on top of the keyboard, and only as tall as the room left above it.
+        style={lift ? { marginBottom: lift, paddingBottom: 8, maxHeight: screenHeight - insets.top - 8 - lift } : undefined}>
+        <BottomSheet.Header title={title} className="px-4 pe-14" />
+        <BottomSheet.Body ref={scroll} keyboardShouldPersistTaps="handled">
+          {/* Provided here because the sheet's content is drawn through a portal. */}
+          <SheetContext.Provider value={{ reveal }}>
+            <View ref={content} collapsable={false}>{children}</View>
+          </SheetContext.Provider>
+        </BottomSheet.Body>
+      </BottomSheet.Content>
+    </BottomSheet>
   );
 }
 
-export function Field(props: TextInputProps & { label: string }) {
-  const colors = useColors();
+export function Field({ value, onChangeText, onFocus, autoFocus, ...props }: TextInputProps & { label: string }) {
+  const sheet = useContext(SheetContext);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [text, setText] = useState(value);
+  const pending = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (value === undefined) return;
+    const next = reconcileText(pending.current, value);
+    pending.current = next.pending;
+    if (next.adopt) setText(value);
+  }, [value]);
+
+  // In a sheet, focus once it has arrived, or Android may not open the keyboard.
+  useEffect(() => {
+    if (!sheet || !autoFocus) return;
+    const timer = setTimeout(() => input.current?.focus(), SHEET_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
-    <View style={{ paddingHorizontal: 16, paddingVertical: 6, gap: 6 }}>
-      <Text style={{ color: colors.muted, fontSize: 13 }}>{props.label}</Text>
-      <TextInput
-        autoCapitalize="none"
-        autoCorrect={false}
-        placeholderTextColor={colors.muted}
-        accessibilityLabel={props.label}
-        {...props}
-        style={[styles.input, { color: colors.text, backgroundColor: colors.fill }]}
-      />
-    </View>
+    <Input
+      ref={input}
+      variant="filled"
+      autoCapitalize="none"
+      autoCorrect={false}
+      accessibilityLabel={props.label}
+      containerClassName="px-4 py-1.5"
+      {...props}
+      value={value === undefined ? undefined : text}
+      autoFocus={sheet ? false : autoFocus}
+      onFocus={(e) => {
+        sheet?.reveal();
+        onFocus?.(e);
+      }}
+      onChangeText={(next) => {
+        pending.current.push(next);
+        setText(next);
+        onChangeText?.(next);
+      }}
+    />
   );
 }
 
@@ -201,7 +302,7 @@ export function Prompt({ title, label, confirm, initial = '', onClose, onSubmit 
   return (
     <Sheet visible title={title} onClose={onClose}>
       <Field label={label} value={value} onChangeText={setValue} onSubmitEditing={submit} autoFocus />
-      <View style={styles.actions}>
+      <View className="flex-row justify-end gap-2.5 p-4">
         <Button label="Cancel" quiet onPress={onClose} />
         <Button label={confirm} onPress={submit} />
       </View>
@@ -213,31 +314,13 @@ export function Fab({ icon, label, onPress, bottom = 20 }: { icon: IconName; lab
   const colors = useColors();
   const insets = useSafeAreaInsets();
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={[styles.fab, { bottom: bottom + insets.bottom }]}>
-      <Glass style={styles.fabGlass}>
-        <Icon name={icon} size={26} color={colors.primary} />
-      </Glass>
-    </Pressable>
+    <PanelFab
+      placement="bottom-right"
+      offset={20}
+      style={{ bottom: bottom + insets.bottom }}
+      accessibilityLabel={label}
+      icon={<Icon name={icon} size={24} color={colors.onPrimary} />}
+      onPress={onPress}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11, minHeight: 52 },
-  iconTile: { width: 30, height: 30, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  group: { borderRadius: radius.md, borderCurve: 'continuous', overflow: 'hidden' },
-  track: { width: 51, height: 31, borderRadius: radius.full, padding: 2 },
-  knob: { width: 27, height: 27, borderRadius: radius.full, backgroundColor: '#fff', boxShadow: '0 2px 4px rgba(0,0,0,0.25)' },
-  section: { fontSize: 13, textTransform: 'uppercase', paddingHorizontal: 16, paddingTop: 22, paddingBottom: 7 },
-  chip: { borderRadius: radius.full, paddingHorizontal: 15, paddingVertical: 8 },
-  button: { borderRadius: radius.md, borderCurve: 'continuous', paddingHorizontal: 22, paddingVertical: 12, alignItems: 'center' },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 32 },
-  sheetRoot: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: '#0006' },
-  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  grabber: { width: 36, height: 5, borderRadius: 3, alignSelf: 'center', marginTop: 8 },
-  sheetTitle: { fontSize: 20, fontWeight: '700', paddingHorizontal: 16, paddingVertical: 12 },
-  input: { borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, fontSize: 16 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, padding: 16 },
-  fab: { position: 'absolute', right: 20 },
-  fabGlass: { width: 58, height: 58, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
-});

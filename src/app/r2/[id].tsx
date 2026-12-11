@@ -1,10 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Spinner } from 'panelui-native';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Platform, RefreshControl, View } from 'react-native';
+import { FlatList, Platform, RefreshControl, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../../components/layout';
 import { R2Thumbnail } from '../../components/r2-thumbnail';
 import { Button, Empty, IconButton, Prompt, Row } from '../../components/ui';
+import { showAlert } from '../../lib/dialog';
 import { lockSharedDrive, sharedDriveStorage } from '../../lib/shared-drive';
 import { formatSize } from '../../lib/format';
 import { play } from '../../lib/play';
@@ -18,6 +20,7 @@ import { baseName, BUILTIN_R2_ID, r2Uri, type R2ListedObject } from '../../lib/r
 import { downloadJobsStore, prefsStore, r2DownloadsStore, r2Store, setPrefs } from '../../lib/store';
 import type { DownloadJob, R2Connection } from '../../lib/types';
 import { useColors } from '../../theme';
+import { useNoticeSpace } from '../../lib/notice-space';
 
 const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 const STATUS_LABEL = { queued: 'Waiting', active: 'Downloading', paused: 'Paused', failed: 'Failed' } as const;
@@ -48,7 +51,7 @@ const R2RowView = memo(function R2RowView({
             // Signs a fresh link while this storage is open, then resumes.
             <IconButton size={size} icon="play" label={`Resume download of ${item.key}`} onPress={() => void downloadVideo(storage, item)} />
           )}
-          <IconButton size={size} icon="close-circle-outline" label={`Cancel download of ${item.key}`} onPress={() => cancelDownload(uri)} />
+          <IconButton size={size} icon="close-circle-outline" label={`Delete download of ${item.key}`} onPress={() => cancelDownload(uri)} />
         </>
       ) : (
         <IconButton size={size} icon="download-outline" label={`Download ${item.key}`} disabled={!!busyLabel || saved} onPress={() => void downloadVideo(storage, item)} />
@@ -79,6 +82,7 @@ function R2JobRow(props: Omit<Parameters<typeof R2RowView>[0], 'percent'> & { jo
 }
 
 export default function R2StorageScreen() {
+  const noticeSpace = useNoticeSpace();
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const added = r2Store.use().find((item) => item.id === id);
@@ -134,7 +138,7 @@ export default function R2StorageScreen() {
     try {
       await action();
     } catch (cause) {
-      Alert.alert(failure, message(cause));
+      showAlert(failure, message(cause));
     } finally {
       setBusy(null);
       await load();
@@ -143,7 +147,7 @@ export default function R2StorageScreen() {
 
   const confirmDelete = useCallback((object: R2ListedObject) => {
     if (!storage) return;
-    Alert.alert(
+    showAlert(
       'Delete from R2?',
       `${object.key}${findDownload(storage.id, object.key) ? '\n\nThe downloaded copy on this phone is kept.' : ''}`,
       [
@@ -185,8 +189,8 @@ export default function R2StorageScreen() {
         }}
       />
       {loading && !objects.length ? (
-        <View style={{ flex: 1, justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.primary} />
+        <View className="flex-1 items-center justify-center">
+          <Spinner size="lg" label="Loading R2 bucket" />
         </View>
       ) : error && !objects.length ? (
         <Empty icon="cloud-offline-outline" title="Could not open R2 bucket" detail={error}>
@@ -197,13 +201,14 @@ export default function R2StorageScreen() {
           key={columns}
           numColumns={columns}
           data={objects}
+          showsVerticalScrollIndicator={false}
           // Fewer off-screen rows means fewer thumbnails fetched ahead.
           windowSize={3}
           initialNumToRender={8}
           maxToRenderPerBatch={4}
           removeClippedSubviews={Platform.OS === 'android'}
           keyExtractor={(item) => item.key}
-          contentContainerStyle={objects.length ? { paddingBottom: 32, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
+          contentContainerStyle={objects.length ? { paddingBottom: 32 + noticeSpace, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
           refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { retryR2Thumbnails(); void load(); }} tintColor={colors.primary} />}
           ListHeaderComponent={
             <>

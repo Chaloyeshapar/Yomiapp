@@ -8,5 +8,8 @@
       android:name="expo.modules.yomistorage.DownloadService"
       android:exported="false"
       android:foregroundServiceType="dataSync" />
+    <receiver
+      android:name="expo.modules.yomistorage.DownloadActionReceiver"
+      android:exported="false" />
   </application>
 </manifest>

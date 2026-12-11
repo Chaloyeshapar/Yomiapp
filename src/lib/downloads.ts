@@ -6,10 +6,12 @@
 import { Directory, DownloadTask, File } from 'expo-file-system';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import { useSyncExternalStore } from 'react';
-import { Alert } from 'react-native';
+import { AppState } from 'react-native';
 
+import { showAlert } from './dialog';
 import { safeDecode } from './format';
 import { sampleDownloadProgress, type DownloadProgress } from './download-progress';
+import { emitDownloadEvent } from './download-events';
 import { lockSharedDrive, sharedDriveIsUnlocked, sharedDriveSecondsLeft, unlockSharedDrive } from './shared-drive';
 import { presignR2Url } from './r2';
 import { r2Credentials } from './r2-library';
@@ -37,7 +39,12 @@ function setDownloadProgress(uri: string, bytes: number, totalBytes: number, res
   const sample = sampleDownloadProgress(reset ? null : progress[uri] ?? null, bytes, totalBytes);
   progress = { ...progress, [uri]: sample };
   received = { ...received, [uri]: sample.bytes };
-  notify();
+  // Nobody is looking at the screens while Yomi is in the background: redrawing them would only
+  // cost battery. The notification still hears about it through the event below.
+  if (AppState.currentState === 'active') notify();
+
+  const job = findJob(uri);
+  if (job?.status === 'active') emitDownloadEvent({ type: 'progress', job, metrics: sample });
 }
 
 function clearDownloadProgress(uri: string) {
@@ -49,6 +56,14 @@ function clearDownloadProgress(uri: string) {
   progress = nextProgress;
   notify();
 }
+
+// Back on screen: draw what happened meanwhile.
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') notify();
+});
+
+/** How often progress is read: every second on screen, less often when only the notification shows it. */
+const sampleGap = () => (AppState.currentState === 'active' ? 1000 : 3000);
 
 export const subscribeDownloadProgress = subscribe;
 export const downloadProgressSnapshot = () => progress;
@@ -160,6 +175,7 @@ async function run(job: DownloadJob) {
   };
   current = handle;
   setJob(uri, { status: 'active', error: undefined });
+  emitDownloadEvent({ type: 'started', job: findJob(uri) ?? { ...job, status: 'active', error: undefined } });
 
   try {
     const location = locationOf(job.fileUri);
@@ -177,11 +193,20 @@ async function run(job: DownloadJob) {
       if (stopped) return;
       createEmpty(part.parentDirectory, nameOf(job.fileUri));
       let reported = have;
+      let sampledAt = 0;
+      let transferring = true;
+      // Reads what is really on disk: the file never lies.
+      const sample = () => {
+        if (stopped || !transferring) return;
+        sampledAt = Date.now();
+        setDownloadProgress(uri, onDisk(part, reported), job.size);
+      };
       const options = {
-        // Called for every chunk, many times a second: it only notes the number. Reading the file
-        // and redrawing happen once a second below, so a download never slows the app down.
+        // Called many times a second, so it samples at most once a second. It has to sample here:
+        // Android pauses timers while Yomi is in the background, but these events keep coming.
         onProgress: ({ bytesWritten }: { bytesWritten: number }) => {
           reported = bytesWritten;
+          if (Date.now() - sampledAt >= sampleGap()) sample();
         },
       };
       // The resume point is simply how much of the file is already on disk.
@@ -189,14 +214,15 @@ async function run(job: DownloadJob) {
         ? DownloadTask.fromSavable({ url, fileUri: part.uri, isDirectory: false, resumeData: String(have) }, options)
         : File.createDownloadTask(url, part, options);
       cancelTask = () => task.cancel();
-      // Every second, re-read what is really on disk. The file never lies, and the tick lets a
-      // stalled connection show as stalled instead of freezing the last speed on screen.
+      // A stalled connection sends no events. This tick lets it show as stalled
+      // instead of freezing the last speed on screen.
       const tick = setInterval(() => {
-        if (!stopped) setDownloadProgress(uri, onDisk(part, reported), job.size);
+        if (Date.now() - sampledAt >= sampleGap()) sample();
       }, 1000);
       try {
         await Promise.race([have > 0 ? task.resumeAsync() : task.downloadAsync(), aborted]);
       } finally {
+        transferring = false;
         clearInterval(tick);
       }
       cancelTask = () => {};
@@ -209,10 +235,14 @@ async function run(job: DownloadJob) {
     // A refused link is no use again.
     const unauthorized = /HTTP 40[13]|status(?:Code)?[=: ]+40[13]/i.test(message);
     if (unauthorized) { links.delete(uri); if (job.storageId === BUILTIN_R2_ID) lockSharedDrive(); }
-    if (message === LOCKED || unauthorized) setJob(uri, { status: 'paused', error: LOCKED });
-    else {
+    if (message === LOCKED || unauthorized) {
+      setJob(uri, { status: 'paused', error: LOCKED });
+      emitDownloadEvent({ type: 'paused', uri });
+    } else {
+      const failedJob = { ...job, status: 'failed' as const, error: message };
       setJob(uri, { status: 'failed', error: message });
-      Alert.alert(`Could not download "${job.name}"`, message);
+      emitDownloadEvent({ type: 'failed', job: failedJob, error: message });
+      showAlert(`Could not download "${job.name}"`, message);
     }
   } finally {
     if (current === handle) current = null;
@@ -249,6 +279,7 @@ async function finish(job: DownloadJob) {
   downloadJobsStore.set((list) => list.filter((item) => item.uri !== job.uri));
   clearDownloadProgress(job.uri);
   links.delete(job.uri);
+  emitDownloadEvent({ type: 'completed', job, download });
 
   if (!prefsStore.get().r2DownloadsToGallery) return;
   const onSd = locationOf(file.uri) === 'sd';
@@ -268,7 +299,7 @@ async function finish(job: DownloadJob) {
       }
       r2DownloadsStore.set((list) => list.map((item) => (item.id === download.id ? { ...item, galleryAssetId } : item)));
     } catch (error) {
-      Alert.alert('Saved only in Yomi', `"${job.name}" is available offline, but was not added to the Gallery. ${reason(error)}`);
+      showAlert('Saved only in Yomi', `"${job.name}" is available offline, but was not added to the Gallery. ${reason(error)}`);
     }
   })();
 }
@@ -297,7 +328,7 @@ export async function downloadVideo(storage: R2Connection, object: R2ListedObjec
     downloadJobsStore.set((list) => [...list, job]);
     pump();
   } catch (error) {
-    Alert.alert(`Could not download "${baseName(object.key)}"`, reason(error));
+    showAlert(`Could not download "${baseName(object.key)}"`, reason(error));
   }
 }
 
@@ -305,6 +336,7 @@ export function pauseDownload(uri: string) {
   const job = findJob(uri);
   if (!job || (job.status !== 'active' && job.status !== 'queued')) return;
   setJob(uri, { status: 'paused' });
+  emitDownloadEvent({ type: 'paused', uri });
   if (current?.uri === uri) current.stop();
 }
 
@@ -329,6 +361,7 @@ export function cancelDownload(uri: string) {
   const job = findJob(uri);
   if (!job) return;
   downloadJobsStore.set((list) => list.filter((item) => item.uri !== uri));
+  emitDownloadEvent({ type: 'cancelled', uri });
   if (current?.uri === uri) current.stop();
   links.delete(uri);
   clearDownloadProgress(uri);

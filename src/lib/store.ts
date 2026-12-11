@@ -3,12 +3,14 @@ import { useSyncExternalStore } from 'react';
 
 import type {
   Connection, ContentScale, DoubleTap, HistoryEntry, LoopMode, OrientationMode, PlaybackState,
-  DownloadJob, PlayItem, Playlist, R2Connection, R2Download, SortBy, ViewMode,
+  DownloadJob, PlayItem, Playlist, R2Connection, R2Download, Reminder, SortBy, ViewMode,
 } from './types';
 
 export const defaultPrefs = {
   // Appearance
   theme: 'system' as 'system' | 'light' | 'dark',
+  /** 'hand' draws icons by hand; 'classic' is the original outline set. */
+  iconStyle: 'hand' as 'hand' | 'classic',
   liquidGlass: false,
   /** Set once the blur has been switched off on phones that saved it as on. */
   glassReset: false,
@@ -19,6 +21,8 @@ export const defaultPrefs = {
   controlOpacity: 1,
   controlBackground: 0.55,
   hiddenButtons: [] as string[],
+  /** Set once the exact-alarm explanation has been shown (Reminders). */
+  exactAlarmAsked: false,
   // Media library
   viewMode: 'folders' as ViewMode,
   grid: false,
@@ -93,9 +97,20 @@ export const defaultPrefs = {
 };
 export type Prefs = typeof defaultPrefs;
 
-const stores: { hydrate: () => Promise<void> }[] = [];
+const stores: { hydrate: () => Promise<void>; flush: () => void }[] = [];
+let inBackground = false;
 
-function createStore<T>(key: string, initial: T) {
+/**
+ * Android pauses timers while the app is in the background, so a delayed write would never
+ * happen there. Pending changes are written on the way out, and later ones at once.
+ */
+export function setStoresInBackground(background: boolean) {
+  inBackground = background;
+  if (background) stores.forEach((store) => store.flush());
+}
+
+/** `immediate` is for records that must survive the app being closed at any moment. */
+function createStore<T>(key: string, initial: T, { immediate = false } = {}) {
   let value = initial;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
@@ -114,17 +129,24 @@ function createStore<T>(key: string, initial: T) {
   // Writes are batched: playback position changes every few seconds and
   // serialising the whole map each time costs more than it saves.
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const persistSoon = () => {
+  const write = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = undefined;
-      AsyncStorage.setItem(key, JSON.stringify(value)).catch(() => {});
-    }, 400);
+    timer = undefined;
+    AsyncStorage.setItem(key, JSON.stringify(value)).catch(() => {});
+  };
+  const persistSoon = () => {
+    if (immediate || inBackground) return write();
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(write, 400);
   };
   const store = {
     get,
     set,
     subscribe,
+    /** Writes a change that is still waiting. */
+    flush() {
+      if (timer) write();
+    },
     /** Persist a complete replacement before publishing it to subscribers. */
     async replace(next: T) {
       await AsyncStorage.setItem(key, JSON.stringify(next));
@@ -166,9 +188,11 @@ export const playlistStore = createStore<Playlist[]>('yomi.playlists', []);
 export const searchStore = createStore<string[]>('yomi.searches', []);
 export const connectionStore = createStore<Connection[]>('yomi.connections', []);
 export const r2Store = createStore<R2Connection[]>('yomi.r2.connections', []);
-export const r2DownloadsStore = createStore<R2Download[]>('yomi.r2.downloads', []);
+export const r2DownloadsStore = createStore<R2Download[]>('yomi.r2.downloads', [], { immediate: true });
 
-export const downloadJobsStore = createStore<DownloadJob[]>('yomi.r2.jobs', []);
+export const remindersStore = createStore<Reminder[]>('yomi.reminders', [], { immediate: true });
+
+export const downloadJobsStore = createStore<DownloadJob[]>('yomi.r2.jobs', [], { immediate: true });
 
 export const hydrateStores = () => Promise.all(stores.map((s) => s.hydrate()));
 

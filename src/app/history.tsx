@@ -1,13 +1,15 @@
 import { Stack } from 'expo-router';
 import { memo, useCallback } from 'react';
-import { Alert, FlatList, Platform, View } from 'react-native';
+import { FlatList, Platform, View } from 'react-native';
 
 import { Card, LayoutButton, useColumns } from '../components/layout';
 import { Empty, IconButton, Row } from '../components/ui';
+import { showAlert } from '../lib/dialog';
 import { formatTime } from '../lib/format';
 import { play } from '../lib/play';
 import { historyStore, playbackStore, prefsStore, setPrefs } from '../lib/store';
 import type { HistoryEntry } from '../lib/types';
+import { useNoticeSpace } from '../lib/notice-space';
 
 const HistoryItem = memo(function HistoryItem({ item, columns }: { item: HistoryEntry; columns: number }) {
   const state = playbackStore.useSelector((all) => all[item.uri]);
@@ -23,11 +25,12 @@ const HistoryItem = memo(function HistoryItem({ item, columns }: { item: History
 const keyExtractor = (e: HistoryEntry) => e.uri;
 
 export default function HistoryScreen() {
+  const noticeSpace = useNoticeSpace();
   const history = historyStore.use();
   const historyPaused = prefsStore.useSelector((p) => p.historyPaused);
   const columns = useColumns('history');
   const clear = () =>
-    Alert.alert('Clear watch history?', undefined, [
+    showAlert('Clear watch history?', undefined, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear', style: 'destructive', onPress: () => historyStore.set([]) },
     ]);
@@ -51,12 +54,13 @@ export default function HistoryScreen() {
         key={columns}
         numColumns={columns}
         data={history}
+        showsVerticalScrollIndicator={false}
         initialNumToRender={12}
         maxToRenderPerBatch={8}
         windowSize={5}
         removeClippedSubviews={Platform.OS === 'android'}
         keyExtractor={keyExtractor}
-        contentContainerStyle={history.length ? { paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
+        contentContainerStyle={history.length ? { paddingBottom: noticeSpace, paddingHorizontal: columns > 1 ? 6 : 0 } : { flex: 1 }}
         ListEmptyComponent={<Empty icon="time-outline" title={historyPaused ? 'History is paused' : 'Nothing watched yet'} />}
         renderItem={renderItem}
       />

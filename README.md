@@ -27,7 +27,8 @@ Yomi combines an on-device video library and a gesture-driven player with playli
 - Double-tap playback controls.
 - Pinch to zoom and pan.
 - Press and hold to temporarily increase playback speed to 2×; the speed is adjustable.
-- Customize player button size, opacity, background darkness, and visibility.
+- Customize player button size, opacity, background, and visibility (**Settings → Player**).
+- See an on-screen level when changing the volume with the phone's volume keys.
 
 ### Playlists, network, and cloud
 - Create playlists and keep watch history.
@@ -41,7 +42,7 @@ Yomi combines an on-device video library and a gesture-driven player with playli
 - Open videos shared from other apps.
 
 ### Personalization and data
-- Choose themes, including an optional liquid-glass appearance.
+- Switch between system, light and dark themes with one tap (**Settings → Appearance**), with an optional liquid-glass appearance. Player controls and dialogs follow the theme.
 - Customize folder colours and optionally show a Playlists tab.
 - Tune gestures and preferred languages.
 - Back up and restore app data without a recovery key. The backup file holds your passwords as readable text, so keep it private.

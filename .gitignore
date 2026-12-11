@@ -4,7 +4,9 @@ dist/
 /android/
 /ios/
 expo-env.d.ts
+src/uniwind-types.d.ts
 
 # Local environment files can hold R2 keys. Never commit them.
 .env
 .env.*
+!.env.example

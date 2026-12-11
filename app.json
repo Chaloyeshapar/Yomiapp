@@ -1,15 +1,9 @@
 {
   "expo": {
-    "name": "Yomi",
-    "slug": "yomii",
-    "owner": "chaloyeshapers-team",
-    "version": "1.4.0",
-    "scheme": "yomii",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "bundleIdentifier": "com.chaloyeshapar.yomii",
       "supportsTablet": true,
       "infoPlist": {
         "NSAppTransportSecurity": {
@@ -19,14 +13,15 @@
       }
     },
     "android": {
-      "package": "com.chaloyeshapar.yomii",
       "adaptiveIcon": {
-        "backgroundColor": "#FC8157",
-        "backgroundImage": "./assets/images/adaptive-background.png",
+        "backgroundColor": "#F5F5F5",
         "foregroundImage": "./assets/images/adaptive-foreground.png",
         "monochromeImage": "./assets/images/adaptive-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.WRITE_SETTINGS",
@@ -71,10 +66,10 @@
         {
           "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120,
+          "imageWidth": 160,
           "dark": {
             "backgroundColor": "#000000",
-            "image": "./assets/images/splash-icon.png"
+            "image": "./assets/images/splash-icon-dark.png"
           }
         }
       ],
@@ -88,8 +83,6 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Yomi needs access to your videos to show and play them.",
-          "savePhotosPermission": "Yomi saves downloaded R2 videos to your photo library when gallery downloads are enabled.",
           "isAccessMediaLocationEnabled": false,
           "granularPermissions": [
             "video"
@@ -119,11 +112,6 @@
     ],
     "experiments": {
       "typedRoutes": false
-    },
-    "extra": {
-      "eas": {
-        "projectId": "34a1ae09-fae8-4093-82db-b4440c0393cc"
-      }
     }
   }
 }

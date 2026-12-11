@@ -1,5 +1,7 @@
-import { Alert, Pressable, View } from 'react-native';
+import { AnimatedPressable } from 'panelui-native';
+import { View } from 'react-native';
 
+import { showAlert } from '../lib/dialog';
 import { prefsStore, setPrefs } from '../lib/store';
 import type { Folder } from '../lib/types';
 import { folderPalette, useColors } from '../theme';
@@ -24,7 +26,7 @@ export function FolderMenu({ folder, onClose }: { folder: Folder; onClose: () =>
     const paths = [...new Set([folder.path, ...folder.videos.map((v) => v.folder)])];
     setPrefs({ excludedFolders: [...new Set([...excludedFolders, ...paths])] });
     onClose();
-    Alert.alert('Folder hidden', 'Your files are untouched. Show it again in Settings → Media library.', [
+    showAlert('Folder hidden', 'Your files are untouched. Show it again in Settings → Media library.', [
       { text: 'Undo', onPress: () => setPrefs({ excludedFolders }) },
       { text: 'OK' },
     ]);
@@ -35,11 +37,11 @@ export function FolderMenu({ folder, onClose }: { folder: Folder; onClose: () =>
       <SectionTitle>Folder colour</SectionTitle>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 16 }}>
         {folderPalette.map(([color, name]) => (
-          <Pressable key={color} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: current === color }}
+          <AnimatedPressable key={color} accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected: current === color }}
             onPress={() => paint(color)}
             style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: color, alignItems: 'center', justifyContent: 'center' }}>
             {current === color && <Icon name="checkmark" color="#fff" />}
-          </Pressable>
+          </AnimatedPressable>
         ))}
       </View>
       <Group>

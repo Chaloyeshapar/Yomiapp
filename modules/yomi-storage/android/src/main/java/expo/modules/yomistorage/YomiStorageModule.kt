@@ -21,6 +21,17 @@ class YomiStorageModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("YomiStorage")
 
+    // Taps on the notification's Pause and Resume buttons.
+    Events("onDownloadAction")
+
+    OnCreate {
+      DownloadNotifier.listener = { action -> sendEvent("onDownloadAction", mapOf("action" to action)) }
+    }
+
+    OnDestroy {
+      DownloadNotifier.listener = null
+    }
+
     Function("removableVolumes") {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       context.getExternalFilesDirs(null)
@@ -81,19 +92,19 @@ class YomiStorageModule : Module() {
     }
 
     // Shows, or updates, the ongoing download notification and keeps the app alive for it.
-    Function("showDownload") { title: String, text: String, big: String, percent: Int ->
+    Function("showDownload") { title: String, text: String, big: String, percent: Int, paused: Boolean ->
       val context = appContext.reactContext
       if (context != null) {
         if (!DownloadService.running) {
           val intent = Intent(context, DownloadService::class.java)
-            .putExtra("title", title).putExtra("text", text).putExtra("big", big).putExtra("percent", percent)
+            .putExtra("title", title).putExtra("text", text).putExtra("big", big).putExtra("percent", percent).putExtra("paused", paused)
           try {
             ContextCompat.startForegroundService(context, intent)
           } catch (e: Exception) {
             // Android refused to start it from the background. The notice below still shows.
           }
         }
-        DownloadNotifier.showProgress(context, title, text, big, percent)
+        DownloadNotifier.showProgress(context, title, text, big, percent, paused)
       }
       null
     }
@@ -108,10 +119,15 @@ class YomiStorageModule : Module() {
     }
 
     // A notice that stays after the download ends.
-    Function("showDownloadResult") { title: String, text: String ->
+    Function("showDownloadResult") { tag: String, title: String, text: String ->
       val context = appContext.reactContext
-      if (context != null) DownloadNotifier.showResult(context, title, text)
+      if (context != null) DownloadNotifier.showResult(context, tag, title, text)
       null
+    }
+
+    AsyncFunction("inspectVideo") { uriString: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      VideoInspector.inspect(context, uriString)
     }
   }
 }
